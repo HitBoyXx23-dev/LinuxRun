@@ -1,0 +1,14 @@
+// Explicitly attached raw image, never a physical device. Secondary IDE master.
+const fs=require('node:fs');
+module.exports=CPU=>{
+ const r=CPU.prototype.portRead,w=CPU.prototype.portWrite,rw=CPU.prototype.portReadWide,ww=CPU.prototype.portWriteWide;
+ CPU.prototype.attachDisk=function(path){if(this.hdd)throw Error('Disk already attached');const fd=fs.openSync(path,'r+');try{const s=fs.fstatSync(fd);if(!s.isFile()||s.size<512||s.size%512||s.size/512>0xfffffff)throw Error('Expected regular sector-aligned raw image');this.hdd={fd,blocks:s.size/512,regs:new Uint8Array(8),status:0x40,pos:0};}catch(e){fs.closeSync(fd);throw e}};
+ CPU.prototype.closeDisk=function(){if(this.hdd){fs.closeSync(this.hdd.fd);this.hdd=null}};
+ function signal(c,d){d.irq=true;if(!d.nien)c.raiseIRQ(15)}
+ function fail(d){d.status=0x41;d.regs[1]=4;d.data=null;d.write=false}
+ function cmd(d,v){d.pos=0;d.data=null;d.write=false;d.regs[1]=0;try{if(v===0xec){d.data=Buffer.alloc(512);d.data.writeUInt16LE(0x40);d.data.writeUInt16LE(0x200,98);d.data.writeUInt32LE(d.blocks,120)}else if(v===0x20||v===0x30){if(!(d.regs[6]&64))return fail(d);d.lba=(d.regs[6]&15)*16777216+d.regs[5]*65536+d.regs[4]*256+d.regs[3];const count=d.regs[2]||256;if(d.lba+count>d.blocks)return fail(d);d.data=Buffer.alloc(count*512);d.write=v===0x30;if(!d.write&&fs.readSync(d.fd,d.data,0,d.data.length,d.lba*512)!==d.data.length)return fail(d)}else if(v===0xe7){fs.fsyncSync(d.fd);d.status=0x40;return}else return fail(d);d.status=0x48}catch{return fail(d)}}
+ CPU.prototype.portRead=function(p){if(p===0x376||p>=0x171&&p<=0x177){const d=this.hdd;if(!d||d.regs[6]&16)return 0;if(p===0x177)d.irq=false;return p===0x376||p===0x177?d.status:d.regs[p-0x170]}return r.call(this,p)};
+ CPU.prototype.portWrite=function(p,v){if(p===0x376||p>=0x171&&p<=0x177){const d=this.hdd;if(!d)return;if(p===0x376){d.nien=!!(v&2);if(v&4){d.data=null;d.irq=false;d.write=false;d.status=0x80}else if(d.status===0x80){d.status=0x40;d.regs.fill(0)}return}if(p===0x177){if(!(d.regs[6]&16)){d.irq=false;cmd(d,v&255);if(!d.write)signal(this,d)}}else d.regs[p-0x170]=v;return}return w.call(this,p,v)};
+ CPU.prototype.portReadWide=function(p,n){if(p!==0x170)return rw.call(this,p,n);if(n===4)return (this.portReadWide(p,2)|this.portReadWide(p,2)<<16)>>>0;const d=this.hdd;if(n!==2||!d?.data||d.regs[6]&16||d.write)return 0;const v=d.data.readUInt16LE(d.pos);d.pos+=2;if(d.pos===d.data.length){d.data=null;d.status=0x40}return v};
+ CPU.prototype.portWriteWide=function(p,n,v){if(p!==0x170)return ww.call(this,p,n,v);if(n===4){this.portWriteWide(p,2,v);this.portWriteWide(p,2,v>>>16);return}const d=this.hdd;if(n!==2||!d?.data||d.regs[6]&16||!d.write)return;d.data.writeUInt16LE(v&65535,d.pos);d.pos+=2;if(d.pos===d.data.length){try{if(fs.writeSync(d.fd,d.data,0,d.data.length,d.lba*512)!==d.data.length)throw Error('short write');d.data=null;d.status=0x40}catch{fail(d)}signal(this,d)}};
+};
