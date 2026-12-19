@@ -5,16 +5,17 @@ const arithmetic=new Set([0x51,0x58,0x59,0x5c,0x5e]);
 const base=new Set([0x10,0x11,0x28,0x29,0x54,0x55,0x56,0x57]);
 const toInteger=ext=>ext===0x2c||ext===0x2d;
 const comparison=ext=>ext===0x2e||ext===0x2f;
+const maskComparison=ext=>ext===0xc2;
 function supported(ext,override,rep){
- if(rep)return !override&&(ext===0x2a||toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11||(rep!==0xf2&&(ext===0x6f||ext===0x7f)));
- return comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&packed.has(ext));
+ if(rep)return !override&&(ext===0x2a||toInteger(ext)||maskComparison(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11||(rep!==0xf2&&(ext===0x6f||ext===0x7f)));
+ return maskComparison(ext)||comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&packed.has(ext));
 }
 function size(ext,rep,override,intBits=32){
  if(rep&&ext===0x2a)return intBits/8;
  if(comparison(ext))return override?8:4;
- return rep&&(toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11)?(rep===0xf2?8:4):16;
+ return rep&&(maskComparison(ext)||toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11)?(rep===0xf2?8:4):16;
 }
-function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
+function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
  if(cpu.cr?.[0]&4||!(cpu.cr?.[4]&512))throw Object.assign(Error('SSE unavailable'),{guestSimd:6});
  if(cpu.cr?.[0]&8)throw Object.assign(Error('SSE device not available'),{guestSimd:7});
  const xmm=cpu.xmm??=Array(16).fill(0n),store=[0x11,0x29,0x7f].includes(ext);
@@ -54,6 +55,20 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,intBits=32,readInt
   commitExceptions(cpu,mx,flags);
   cpu.z=!!(eflags&64);cpu.pf=!!(eflags&4);cpu.cf=!!(eflags&1);
   cpu.af=cpu.of=cpu.sf=false;return;
+ }
+ if(maskComparison(ext)){
+  // Legacy compare uses only the low three imm8 bits.
+  const predicate=Number(control)&7,signal=(predicate&3)===1||(predicate&3)===2;
+  const width=(override||rep===0xf2)?64:32,w=BigInt(width),mask=(1n<<w)-1n,mx=cpu.mxcsr??0x1f80;
+  let out=scalar?a&~mask:0n,flags=0;
+  for(let i=0n;i<(scalar?w:128n);i+=w){
+   const result=floatOp.compare((a>>i)&mask,(b>>i)&mask,width,signal,mx);
+   const equal=result.eflags===0x40,less=result.eflags===1,unordered=result.eflags===0x45;
+   if([equal,less,equal||less,unordered,!equal,!less,!(equal||less),!unordered][predicate])out|=mask<<i;
+   flags|=result.flags;
+  }
+  commitExceptions(cpu,mx,flags);
+  xmm[reg]=out;return;
  }
  if(arithmetic.has(ext)){
   const width=(override||rep===0xf2)?64:32,w=BigInt(width),mask=(1n<<w)-1n,mx=cpu.mxcsr??0x1f80;

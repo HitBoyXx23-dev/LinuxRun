@@ -37,7 +37,8 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
 };
 if(op===0x0f){const ext=fetch();if(locked&&ext!==0xc7)throw Error('Unsupported protected LOCK operation');if(xmmOps.supported(ext,override,rep)){
  const x=decode(xmmOps.size(ext,rep,override)),mem=!!x.address,store=[0x11,0x29,0x7f].includes(ext);
- xmmOps.run(this,{ext,override,rep,reg:x.r,rm:x.rm,mem,linear:mem?x.address(store):0,
+ const control=ext===0xc2?fetch():0;
+ xmmOps.run(this,{ext,override,rep,control,reg:x.r,rm:x.rm,mem,linear:mem?x.address(store):0,
   location:(i,write)=>this.translate(x.address(write)+i,write)});return;
 }
 if(rep)throw Error('Unsupported REP extended opcode');

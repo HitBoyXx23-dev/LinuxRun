@@ -1665,3 +1665,47 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  assert.equal(x64.mem.readBigUInt64LE(0xae1d),0x8000000000000000n);
  console.log('Long-mode x87 round-down FRNDINT and signed negative zero FSQRT passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([0x10,0,0,0,512]);c.mxcsr=0x1f80;
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0xabcdefff000000000000000080000000n;
+ c.cf=c.z=true;c.mem.writeUInt32LE(0,0xfffc);
+ c.mem.set([0xf3,0x0f,0xc2,0x06,0xfc,0xff,0xf8],0x7c00);
+ c.step();assert.equal(c.ip,0x7c07);assert(c.cf&&c.z);
+ assert.equal(c.xmm[0],0xabcdefff0000000000000000ffffffffn);
+ console.log('Real-mode CMPSS ignores high predicate bits and reads exactly four bytes passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x11,0,0,0,1536]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0x00000000000000017f8123453f800000n;
+ c.mxcsr=0x1f00;c.cf=c.pf=c.of=true;
+ c.mem.set([0x0f,0xc2,0xc1,7],0x7c00);
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();assert.deepEqual(fault,[19,undefined,0x7c00]);
+ assert.equal(c.xmm[0],0x00000000000000017f8123453f800000n);
+ assert(c.cf&&c.pf&&c.of);
+ assert.equal(c.mxcsr&63,3);
+ c.mxcsr=0x1f80;c.step();assert.equal(c.mxcsr&63,3);
+ assert.equal(c.xmm[0],0xffffffffffffffff00000000ffffffffn);
+ console.log('Protected CMPPS traps before any lane writes, then retries with both masked status flags passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f80;
+ x64.xmm[8]=0x40000000000000003ff0000000000000n;
+ x64.mem.writeBigUInt64LE(0x4000000000000000n,0xae00);
+ x64.mem.writeBigUInt64LE(0x3ff0000000000000n,0xae08);
+ // RIP-relative displacement is from after the last immediate byte.
+ x64.mem.set([0x66,0x44,0x0f,0xc2,0x05,0xf6,0,0,0,1],0xad00);
+ x64.step();assert.equal(x64.rip,0xad0an);
+ assert.equal(x64.xmm[8],0xffffffffffffffffn);assert.equal(x64.mxcsr,0x1f80);
+ console.log('Long CMPPD memory consumes the immediate before RIP-relative address calculation passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f80;
+ x64.xmm[0]=0xaabbccddeeff01123ff0000000000000n;x64.xmm[1]=0x7ff8123456789abcn;
+ x64.mem.set([0xf2,0x0f,0xc2,0xc1,3],0xad00);
+ x64.step();
+ assert.equal(x64.xmm[0],0xaabbccddeeff0112ffffffffffffffffn);
+ assert.equal(x64.mxcsr,0x1f80);
+ console.log('Long CMPSD unordered quiet NaN and upper-lane preservation passed');
+}

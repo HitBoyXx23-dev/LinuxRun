@@ -355,3 +355,15 @@ can inspect the pending state and FNCLEX can clear it without waiting.
 FSQRT and FRNDINT now update ST(0), honor the x87 rounding control and
 set the tested exception/status bits. FSQRT also honors the three
 supported precision settings and preserves negative zero.
+
+### v0.35.70: legacy SSE comparison masks
+
+Adds CMPPS/CMPPD and CMPSS/CMPSD in real, protected, and long modes.
+All eight legacy compare predicates return all-ones or all-zero masks.
+Scalar forms keep upper XMM bits, and none of the four instructions write
+EFLAGS. It handles MXCSR denormals and NaNs, and does not commit a partial
+vector when an unmasked SIMD exception occurs. AVX forms are not provided.
+
+Native x86-64 cross-check: 32,544 mask and MXCSR cases. This is progress
+toward the instruction set Arch requires, not an Arch boot-ready claim.
+See the [Intel instruction reference](https://intel.github.io/SDM/category/fp-comparison.html).

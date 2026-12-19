@@ -460,3 +460,14 @@ Fixed El Torito selection for hybrid EFI/BIOS ISOs: choose bootable x86 BIOS no-
   [FRNDINT](https://intel.github.io/SDM/instruction/FRNDINT.html).
 - Extended denormal arithmetic and some unmasked exceptions remain
   unsupported. Keep the incomplete CPU features unadvertised.
+
+## v0.35.70
+
+Implemented and differentially tested legacy 0F C2 compare-mask instructions.
+The immediate is consumed before RIP-relative address resolution. Packed operands
+remain 16 bytes and aligned; scalar operands use 4 or 8 bytes and preserve upper
+destination lanes. Test assertions cover both sticky exception flags from separate
+lanes, suppression of the destination on a fault, and retry with masks set.
+Keep CPUID advertising conservative. Next gaps include packed float conversions,
+remaining SSE/SSE2 operations, and full x87 exception behavior. The original Arch
+image still needs a successful boot to shell before this is a release candidate.
