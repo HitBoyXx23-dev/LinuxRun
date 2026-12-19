@@ -536,3 +536,14 @@ saturation, whole-register byte movement, precise invalid encodings and #NM
 retry. Next: packed interleave and saturating pack, then audit the remaining
 x87 and MMX/state behavior before changing any feature bits. Arch live
 shell, installation and reboot remain required.
+
+## v0.35.76
+
+Adds the XMM interleave and saturating-pack forms at 66 0F 60–6D
+(60/61/62/63/67/68/69/6A/6B/6C/6D). The inputs are held stable through
+aliasing; memory operands stay 16 bytes and aligned. Tests cover
+saturation boundaries, register and RIP-relative memory operands,
+precise #UD/#GP/#PF paths and retry without modifying the destination.
+The next CPU tranche should cover the legacy 0F 12–17 lane moves/unpacks,
+C4/C5 insert/extract, and x87/FX state convergence. No requirement was
+bypassed and full exact-ISO boot, installation and reboot remain open.

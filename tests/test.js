@@ -1933,3 +1933,40 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  assert.equal(x64.rip,0xad0cn);assert.equal(x64.mxcsr,0x1f00);
  console.log('Long immediate PSLLDQ and PSRLDQ use REX.B for destination, ignore REX.R passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([16,0,0,0,512]);c.mxcsr=0x1f00;
+ c.xmm=Array(16).fill(0n);c.xmm[1]=0x80007fff010000ff00fe00010000ffffn;
+ for(let i=0;i<8;i++)c.mem.writeUInt16LE(16+i,0xfff0+2*i);
+ c.mem.set([0x66,0x0f,0x67,0x0e,0xf0,0xff],0x7c00);
+ c.cf=c.of=c.z=true;c.step();
+ assert.equal(c.xmm[1],0x171615141312111000fffffffe010000n);
+ assert.equal(c.ip,0x7c06);assert(c.cf&&c.of&&c.z);assert.equal(c.mxcsr,0x1f00);
+ console.log('Real PACKUSWB signed inputs saturate into unsigned bytes with m128 through segment end passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x80010011,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.mem.writeUInt32LE(0x3003,0x2000);c.mem.writeUInt32LE(0x9003,0x301c);
+ c.mem.set([0x66,0x0f,0x6d,0x05,0,0x50,0,0],0x9c00);
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0x11223344556677881111111111111111n;
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();assert.deepEqual(fault,[14,0,0x7c00]);assert.equal(c.xmm[0],0x11223344556677881111111111111111n);
+ c.mem.writeUInt32LE(0xa003,0x3014);c.mem.writeBigUInt64LE(0xffeeddccbbaa9988n,0xa008);
+ c.step();assert.equal(c.ip,0x7c08);assert.equal(c.xmm[0],0xffeeddccbbaa99881122334455667788n);
+ c.mem.set([0x66,0x0f,0x60,0x05,1,0x50,0,0],0x9c08);
+ c.step();assert.deepEqual(fault,[13,0,0x7c08]);assert.equal(c.xmm[0],0xffeeddccbbaa99881122334455667788n);
+ console.log('Protected packed interleave faults precisely on unmapped/unaligned m128 and retries mapped input passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f00;
+ x64.xmm[8]=0x0000800000007fffffff8000ffff7fffn;
+ x64.mem.set([0x66,0x45,0x0f,0x6b,0xc0,0xf0,0x66,0x45,0x0f,0x6b,0xc0],0xad00);
+ x64.step();assert.equal(x64.xmm[8],0x7fff7fff800080007fff7fff80008000n);
+ let fault;const old=x64.longInterrupt;x64.longInterrupt=(v,e)=>{fault=[v,e,x64.rip];};
+ try{
+  x64.step();assert.deepEqual(fault,[6,undefined,0xad05n]);assert.equal(x64.xmm[8],0x7fff7fff800080007fff7fff80008000n);
+  x64.mem.set([0x66,0xf3,0x0f,0x6c,0xc0],0xad05);
+  x64.step();assert.deepEqual(fault,[6,undefined,0xad05n]);
+ }finally{x64.longInterrupt=old;}
+ console.log('Long PACKSSDW aliases snapshot before clipping and reject LOCK and invalid F3 prefix passed');
+}

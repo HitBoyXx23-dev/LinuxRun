@@ -411,3 +411,10 @@ registers. All 256 counts run against native x86-64 for each operation.
 The emulator uses the unmasked imm8 count and preserves MXCSR and EFLAGS.
 MMX is not included. This change does not advertise new CPU feature bits
 or establish that the official Arch ISO can reach its live shell.
+
+### v0.35.76: SSE2 packed interleave and saturation
+
+Adds eight low/high XMM interleaves and three saturating pack operations:
+PACKSSWB, PACKUSWB and PACKSSDW. Register, alias and aligned memory forms
+are compared against native x86-64. This incremental update does not
+advertise additional CPU feature bits or establish an Arch live shell.

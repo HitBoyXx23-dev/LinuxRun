@@ -36,6 +36,7 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
  this.cf=this.of=full!==v;
 };
 if(op===0x0f){const ext=fetch();
+xmmOps.checkDataPackPrefixes(ext,override,rep,locked);
 if(override&&xmmOps.immediateShift(ext)){
  xmmOps.checkShiftPrefixes(rep,locked);
  return xmmOps.runImmediateShift(this,ext,fetch(),false,fetch);

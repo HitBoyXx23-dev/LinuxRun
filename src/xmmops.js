@@ -49,8 +49,37 @@ function runImmediateShift(cpu,ext,modrm,highRegister,fetch){
 function checkShiftPrefixes(rep,locked){
  if(rep||locked)throw Object.assign(Error('Invalid immediate SSE shift prefix'),{guestSimd:6});
 }
+// 66 0F legacy SSE2 forms only; MMX variants have separate state.
+const interleaves={0x60:[8,0],0x61:[16,0],0x62:[32,0],0x6c:[64,0],
+                   0x68:[8,1],0x69:[16,1],0x6a:[32,1],0x6d:[64,1]};
+const packs={0x63:[8,true],0x67:[8,false],0x6b:[16,true]};
+const dataPack=ext=>Object.hasOwn(interleaves,ext)||Object.hasOwn(packs,ext);
+function checkDataPackPrefixes(ext,override,rep,locked){
+ if(dataPack(ext)&&(rep||locked||(!override&&(ext===0x6c||ext===0x6d))))
+  throw Object.assign(Error('Invalid SSE2 pack/unpack prefix'),{guestSimd:6});
+}
+function interleave(a,b,width,high){
+ const w=BigInt(width),off=high?64n:0n;
+ let out=0n;
+ for(let i=0n;i<64n;i+=w){
+  out|=bits(width,a>>(off+i))<<(2n*i);
+  out|=bits(width,b>>(off+i))<<(2n*i+w);
+ }
+ return out;
+}
+function saturatingPack(a,b,width,signed){
+ const w=BigInt(width),bound=1n<<(signed?w-1n:w),lo=signed?-bound:0n,hi=bound-1n;
+ let out=0n,j=0n;
+ for(const x of [a,b])for(let i=0n;i<128n;i+=2n*w){
+  const v=BigInt.asIntN(2*width,x>>i);
+  out|=bits(width,v<lo?lo:v>hi?hi:v)<<j;
+  j+=w;
+ }
+ return out;
+}
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(dataPack(ext))return override&&!rep;
  if(shuffle(ext))return ext===0xc6?!rep:rep?!override:override;
  if(gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override)||signMask(ext,rep,override))return true;
  if(widthConversion(ext))return !rep||!override;
@@ -75,7 +104,7 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  const align=unaligned?false:widthConversion(ext)?override:shuffle(ext)||packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
-  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext])throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
+  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(store){
@@ -104,6 +133,8 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   writeInt(reg,raw);return;
  }
  const a=xmm[reg];
+ if(interleaves[ext]){xmm[reg]=interleave(a,b,...interleaves[ext]);return;}
+ if(packs[ext]){xmm[reg]=saturatingPack(a,b,...packs[ext]);return;}
  if(shuffle(ext)){
   const ctl=Number(control)&255;
   const lane=(x,k,w)=>bits(w,x>>BigInt(k*w));
@@ -212,4 +243,4 @@ function commitExceptions(cpu,mx,flags){
  }
  cpu.mxcsr=mx|flags;
 }
-module.exports={supported,size,run,isStore,checkOperand,gprMove,immediate,immediateShift,checkShiftPrefixes,runImmediateShift};
+module.exports={supported,size,run,isStore,checkOperand,gprMove,immediate,immediateShift,checkShiftPrefixes,runImmediateShift,checkDataPackPrefixes};

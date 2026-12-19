@@ -14,6 +14,7 @@ module.exports=CPU=>{
    op=this.byte();
   }
   const ext=op===0x0f?this.byte():-1;
+  xmmOps.checkDataPackPrefixes(ext,override,rep,locked);
   if(override&&xmmOps.immediateShift(ext)){
    xmmOps.checkShiftPrefixes(rep,locked);
    return xmmOps.runImmediateShift(this,ext,this.byte(),false,()=>this.byte());
