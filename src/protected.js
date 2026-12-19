@@ -3,6 +3,7 @@ const x87legacy=require('./x87legacy');
 const mmx=require('./mmxstate');
 const x87Stack=require('./x87stack');
 const xmmOps=require('./xmmops');
+const stream=require('./sse-stream');
 const fxState=require('./fxstate');
 const compare8=require('./cmpxchg8');
 const msrOp=require('./msrop');
@@ -38,6 +39,21 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
  this.cf=this.of=full!==v;
 };
 if(op===0x0f){const ext=fetch();
+if(ext===0xf7&&(override||rep||locked)){
+ const m=fetch();stream.maskForm(override,rep,locked,m);
+ const seg=segOverride||'ds',off=addrWide?this.wide[7]:this.r[7];
+ stream.maskmov(this,(m>>>3)&7,m&7,i=>{
+  const d=this.protectedSegments?.[seg];
+  const index=addrWide?(off+i)>>>0:off+i;
+  if(!d||d.code||d.expandDown||!d.writable||index>d.limit||(!addrWide&&index>0xffff))stream.fault(seg==='ss'?12:13,'MASKMOVDQU segment bounds');
+  return this.translate(d.base+index,true);
+ });return;
+}
+if(ext===0xc3){
+ const x=decode(4);stream.movntiForm(override,rep,locked,!!x.address);
+ stream.movnti(this,4,BigInt(this.wide[x.r]),i=>this.translate(x.address(true)+i,true));
+ return;
+}
 if(!override&&!rep&&mmx.supported(ext)){
  const x=ext===0x77?null:decode(8),vector=mmx.vector(this,locked);
  if(vector){this.ip=start;this.protectedInterrupt(vector);return;}

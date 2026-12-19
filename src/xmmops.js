@@ -284,4 +284,4 @@ function commitExceptions(cpu,mx,flags){
  }
  cpu.mxcsr=mx|flags;
 }
-module.exports={supported,size,run,isStore,checkOperand,gprMove,immediate,immediateShift,checkShiftPrefixes,runImmediateShift,checkDataPackPrefixes,checkLanePrefixes,isFence,checkFence};
+module.exports={supported,size,run,isStore,checkOperand,gprMove,immediate,immediateShift,checkShiftPrefixes,runImmediateShift,checkDataPackPrefixes,checkLanePrefixes,isFence,checkFence,requireSse};

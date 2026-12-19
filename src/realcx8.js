@@ -1,4 +1,5 @@
 const xmmOps=require('./xmmops');
+const stream=require('./sse-stream');
 const mmx=require('./mmxstate'),x87Bus=require('./x87bus');
 const fxState=require('./fxstate');
 const compare8=require('./cmpxchg8'),{decode32,check32}=require('./realaddr');
@@ -15,6 +16,14 @@ module.exports=CPU=>{
    op=this.byte();
   }
   const ext=op===0x0f?this.byte():-1;
+  if(ext===0xf7&&(override||rep||locked)){
+   const m=this.byte();stream.maskForm(override,rep,locked,m);
+   const off=addressWide?this.wide[7]:this.r[7],segment=this[seg||'ds']??0;
+   stream.maskmov(this,(m>>>3)&7,m&7,i=>{
+    if(off>0xfff0)stream.fault(seg==='ss'?12:13,'MASKMOVDQU real segment limit');
+    return this.addr(segment,off+i);
+   });return;
+  }
   xmmOps.checkDataPackPrefixes(ext,override,rep,locked);
   if(ext===0xae){
    const ip=this.ip,m=this.byte();
@@ -33,10 +42,11 @@ module.exports=CPU=>{
    mmx.run(this,ext);return;
   }
   const simd=xmmOps.supported(ext,override,rep);
-  if(!simd&&!mm&&((ext!==0xc7&&ext!==0xae)||override||rep)){this.ip=start;return prior.call(this);}
+  const movnti=ext===0xc3;
+  if(!movnti&&!simd&&!mm&&((ext!==0xc7&&ext!==0xae)||override||rep)){this.ip=start;return prior.call(this);}
   const m=this.byte(),mode=m>>>6,rm=m&7,sub=(m>>>3)&7;
   if(simd&&locked)throw Object.assign(Error('LOCK is invalid for SSE'),{guestSimd:6});
-  if(!simd&&!mm&&(mode===3||(ext===0xc7?sub!==1:sub>3||locked)))throw Error('Invalid real-mode 0F '+ext.toString(16)+' operand');
+  if(!movnti&&!simd&&!mm&&(mode===3||(ext===0xc7?sub!==1:sub>3||locked)))throw Error('Invalid real-mode 0F '+ext.toString(16)+' operand');
   let ea;
   if(mode===3)ea=null;
   else if(addressWide)ea=decode32(this,m,seg);
@@ -45,6 +55,12 @@ module.exports=CPU=>{
    let off=[r[3]+r[6],r[3]+r[7],r[5]+r[6],r[5]+r[7],r[6],r[7],r[5],r[3]][rm];
    if(mode===0&&rm===6)off=this.word();else if(mode===1)off+=(this.byte()<<24)>>24;else if(mode===2)off+=this.word();
    ea={off:off&65535,seg:this[seg||(usesStack?'ss':'ds')]??0};
+  }
+  if(movnti){
+   stream.movntiForm(override,rep,locked,!!ea);
+   if(ea.off>0xfffc)stream.fault(seg==='ss'?12:13,'MOVNTI real segment limit');
+   stream.movnti(this,4,BigInt(this.wide[sub]),i=>this.addr(ea.seg,ea.off+i));
+   return;
   }
   if(mm){
    const vector=mmx.vector(this,locked);
