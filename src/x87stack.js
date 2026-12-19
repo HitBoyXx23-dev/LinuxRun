@@ -2,6 +2,17 @@
 const {INT,SIGN,MASK,normalize,classify,QUIET,binary,fromIEEE,toIEEE,toInteger,compare,unary}=require('./x87format');
 const x87env=require('./x87env');
 const INDEFINITE=(0xffffn<<64n)|INT|QUIET;
+// Positive ext80 constants. RC down and toward-zero select the lower
+// significand; RC up selects the upper. PC is deliberately not consulted.
+const constants=[
+ [0x3fff,INT,0,0],                       // FLD1
+ [0x4000,0xd49a784bcd1b8afen,0,1],      // FLDL2T
+ [0x3fff,0xb8aa3b295c17f0bbn,1,1],      // FLDL2E
+ [0x4000,0xc90fdaa22168c234n,1,1],      // FLDPI
+ [0x3ffd,0x9a209a84fbcff798n,1,1],      // FLDLG2
+ [0x3ffe,0xb17217f7d1cf79abn,1,1],      // FLDLN2
+ [0,0n,0,0]                             // FLDZ
+];
 const arithmetic=['add','multiply',null,null,'subtract','reverseSubtract','divide','reverseDivide'];
 function memory(op,group){
  const intWidth=op===0xdb?4:op===0xdd?8:op===0xdf?2:0;
@@ -42,8 +53,10 @@ function stack(cpu,op,modrm,mem){
  const group=(modrm>>>3)&7;
  const registerArithmetic=modrm>=192&&[0xd8,0xdc,0xde].includes(op)&&arithmetic[group];
  const regCompare=compareRegister(op,modrm);
- if(!spec&&!regCompare&&!registerArithmetic&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||[0xe0,0xe1,0xe8,0xee,0xf6,0xf7,0xfa,0xfc].includes(modrm)))||
+ if(!spec&&!regCompare&&!registerArithmetic&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||(modrm>=0xe8&&modrm<=0xee)||[0xd0,0xe0,0xe1,0xf6,0xf7,0xfa,0xfc].includes(modrm)))||
       (op===0xdd&&((modrm>=0xc0&&modrm<=0xc7)||(modrm>=0xd0&&modrm<=0xdf)))))return false;
+ // FNOP is a waiting opcode: the decoder already handled #NM/#MF.
+ if(op===0xd9&&modrm===0xd0)return true;
  if(!cpu.fxLegacy)x87env.reset(cpu);
  const b=cpu.fxLegacy,i=modrm&7,flags=b.readUInt16LE(2),top=(flags>>>11)&7;
  const at=n=>32+n*16,tag=n=>1<<((top+n)&7),empty=n=>!(b[4]&tag(n));
@@ -161,8 +174,13 @@ function stack(cpu,op,modrm,mem){
    if(x87env.record(cpu,result.flags))return true;
    write(0,result.raw);
    b.writeUInt16LE((flags&~0x200)|result.flags|(result.increment?0x200:0),2);
-  }else if(modrm===0xe8||modrm===0xee)push(modrm===0xe8?(16383n<<64n)|INT:0n);
-  else if(modrm===0xe0||modrm===0xe1){const a=read(0);write(0,modrm===0xe0?a^SIGN:a&~SIGN);}
+  }else if(modrm>=0xe8&&modrm<=0xee){
+   const [exponent,lower,nearest,upper]=constants[modrm-0xe8],rc=(b.readUInt16LE(0)>>>10)&3;
+   push((BigInt(exponent)<<64n)|(lower+BigInt(rc===0?nearest:rc===2?upper:0)));
+  }else if(modrm===0xe0||modrm===0xe1){
+   if(empty(0)){arithmeticUnderflow(0);return true;}
+   const a=read(0);clearC1();write(0,modrm===0xe0?a^SIGN:a&~SIGN);
+  }
   else if(modrm<0xc8){
    // Empty source is detected before an occupied push destination.
    if(empty(i)){if(!x87env.stackFault(cpu,false))pushRaw(INDEFINITE);}
