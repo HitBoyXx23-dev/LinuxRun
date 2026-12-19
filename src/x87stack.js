@@ -53,16 +53,19 @@ function stack(cpu,op,modrm,mem){
  const group=(modrm>>>3)&7;
  const registerArithmetic=modrm>=192&&[0xd8,0xdc,0xde].includes(op)&&arithmetic[group];
  const regCompare=compareRegister(op,modrm);
- if(!spec&&!regCompare&&!registerArithmetic&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||(modrm>=0xe8&&modrm<=0xee)||[0xd0,0xe0,0xe1,0xf6,0xf7,0xfa,0xfc].includes(modrm)))||
+ const conditionalMove=(op===0xda||op===0xdb)&&modrm>=0xc0&&modrm<=0xdf;
+ const examine=op===0xd9&&modrm===0xe5;
+ if(!spec&&!regCompare&&!registerArithmetic&&!conditionalMove&&!examine&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||(modrm>=0xe8&&modrm<=0xee)||[0xd0,0xe0,0xe1,0xf6,0xf7,0xfa,0xfc].includes(modrm)))||
       (op===0xdd&&((modrm>=0xc0&&modrm<=0xc7)||(modrm>=0xd0&&modrm<=0xdf)))))return false;
  // FNOP is a waiting opcode: the decoder already handled #NM/#MF.
  if(op===0xd9&&modrm===0xd0)return true;
  if(!cpu.fxLegacy)x87env.reset(cpu);
  const b=cpu.fxLegacy,i=modrm&7,flags=b.readUInt16LE(2),top=(flags>>>11)&7;
  const at=n=>32+n*16,tag=n=>1<<((top+n)&7),empty=n=>!(b[4]&tag(n));
+ const raw=n=>b.readBigUInt64LE(at(n))|(BigInt(b.readUInt16LE(at(n)+8))<<64n);
  const read=n=>{
   if(empty(n))throw Error('Unsupported x87 stack underflow');
-  return b.readBigUInt64LE(at(n))|(BigInt(b.readUInt16LE(at(n)+8))<<64n);
+  return raw(n);
  };
  const write=(n,value)=>{b.writeBigUInt64LE(value&MASK,at(n));b.writeUInt16LE(Number((value>>64n)&0xffffn),at(n)+8);};
  const clearC1=()=>b.writeUInt16LE(b.readUInt16LE(2)&~0x200,2);
@@ -84,6 +87,20 @@ function stack(cpu,op,modrm,mem){
   write(dest,INDEFINITE);b[4]|=tag(dest);
   if(popping)pop();
  };
+ if(conditionalMove){
+  // Resolve both tags before evaluating flags, even if the move is not taken.
+  if(empty(0)||empty(i)){arithmeticUnderflow(0);return true;}
+  const condition=Boolean([cpu.cf,cpu.z,cpu.cf||cpu.z,cpu.pf][group&3]);
+  if(condition===(op===0xda))write(0,raw(i));
+  return true;
+ }
+ if(examine){
+  const a=raw(0),mant=a&MASK,exponent=Number((a>>64n)&0x7fffn);
+  const cls=empty(0)?0x4100:exponent===0?(mant?0x4400:0x4000):
+   !(mant&INT)?0:exponent===0x7fff?(mant===INT?0x0500:0x0100):0x0400;
+  b.writeUInt16LE((flags&~0x4700)|cls|(a&SIGN?0x0200:0),2);
+  return true;
+ }
  const compareUnderflow=spec=>{
   const pending=x87env.stackFault(cpu,false);
   // Empty-stack comparisons report unordered even if invalid is unmasked;
