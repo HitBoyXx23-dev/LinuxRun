@@ -1,4 +1,5 @@
 const xmmOps=require('./xmmops');
+const mmx=require('./mmxstate'),x87Bus=require('./x87bus');
 const fxState=require('./fxstate');
 const compare8=require('./cmpxchg8'),{decode32,check32}=require('./realaddr');
 // Dedicated real-mode 0F C7 /1 wrapper; all other instructions fall through.
@@ -20,12 +21,18 @@ module.exports=CPU=>{
    xmmOps.checkShiftPrefixes(rep,locked);
    return xmmOps.runImmediateShift(this,ext,this.byte(),false,()=>this.byte());
   }
+  const mm=!override&&!rep&&mmx.supported(ext);
+  if(mm&&ext===0x77){
+   const vector=mmx.vector(this,locked);
+   if(vector){this.ip=start;this.realInterrupt(vector);return;}
+   mmx.run(this,ext);return;
+  }
   const simd=xmmOps.supported(ext,override,rep);
-  if(!simd&&((ext!==0xc7&&ext!==0xae)||override||rep)){this.ip=start;return prior.call(this);}
+  if(!simd&&!mm&&((ext!==0xc7&&ext!==0xae)||override||rep)){this.ip=start;return prior.call(this);}
   const m=this.byte(),mode=m>>>6,rm=m&7,sub=(m>>>3)&7;
   if(simd)xmmOps.checkOperand(ext,rep,override,mode!==3);
   if(simd&&locked)throw Object.assign(Error('LOCK is invalid for SSE'),{guestSimd:6});
-  if(!simd&&(mode===3||(ext===0xc7?sub!==1:sub>3||locked)))throw Error('Invalid real-mode 0F '+ext.toString(16)+' operand');
+  if(!simd&&!mm&&(mode===3||(ext===0xc7?sub!==1:sub>3||locked)))throw Error('Invalid real-mode 0F '+ext.toString(16)+' operand');
   let ea;
   if(mode===3)ea=null;
   else if(addressWide)ea=decode32(this,m,seg);
@@ -34,6 +41,12 @@ module.exports=CPU=>{
    let off=[r[3]+r[6],r[3]+r[7],r[5]+r[6],r[5]+r[7],r[6],r[7],r[5],r[3]][rm];
    if(mode===0&&rm===6)off=this.word();else if(mode===1)off+=(this.byte()<<24)>>24;else if(mode===2)off+=this.word();
    ea={off:off&65535,seg:this[seg||(usesStack?'ss':'ds')]??0};
+  }
+  if(mm){
+   const vector=mmx.vector(this,locked);
+   if(vector){this.ip=start;this.realInterrupt(vector);return;}
+   if(ea)check32(ea.off,8);
+   mmx.run(this,ext,sub,rm,ea?x87Bus(this,i=>this.addr(ea.seg,ea.off+i)):null);return;
   }
   if(simd){
    const size=xmmOps.size(ext,rep,override);

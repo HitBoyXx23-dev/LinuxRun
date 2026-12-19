@@ -56,13 +56,11 @@ function stack(cpu,op,modrm,mem){
   const next=(top+7)&7;
   if(!empty(-1)){if(x87env.stackFault(cpu,true))return;value=INDEFINITE;}
   else b.writeUInt16LE(b.readUInt16LE(2)&~0x200,2);
-  b.copyWithin(48,32,144);b.fill(0,32,48);
-  b[4]|=1<<next;b.writeUInt16LE((b.readUInt16LE(2)&~0x3800)|(next<<11),2);write(0,value);
+  x87env.setTop(b,next);b[4]|=1<<next;write(0,value);
  };
  const pop=(count=1)=>{
   for(let n=0;n<count;n++)b[4]&=~tag(n);
-  b.copyWithin(32,32+16*count,160);b.fill(0,160-16*count,160);
-  b.writeUInt16LE((b.readUInt16LE(2)&~0x3800)|(((top+count)&7)<<11),2);
+  x87env.setTop(b,(top+count)&7);
  };
  const arithmeticUnderflow=(dest,popping=false)=>{
   if(x87env.stackFault(cpu,false))return;

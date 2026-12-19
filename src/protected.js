@@ -1,4 +1,5 @@
 const x87Bus=require('./x87bus');
+const mmx=require('./mmxstate');
 const x87Stack=require('./x87stack');
 const xmmOps=require('./xmmops');
 const fxState=require('./fxstate');
@@ -36,6 +37,12 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
  this.cf=this.of=full!==v;
 };
 if(op===0x0f){const ext=fetch();
+if(!override&&!rep&&mmx.supported(ext)){
+ const x=ext===0x77?null:decode(8),vector=mmx.vector(this,locked);
+ if(vector){this.ip=start;this.protectedInterrupt(vector);return;}
+ const bus=x?.address?x87Bus(this,(i,w)=>this.translate(x.address(w)+i,w)):null;
+ mmx.run(this,ext,x?.r,x?.rm,bus);return;
+}
 xmmOps.checkDataPackPrefixes(ext,override,rep,locked);
 xmmOps.checkLanePrefixes(ext,locked);
 if(override&&xmmOps.immediateShift(ext)){

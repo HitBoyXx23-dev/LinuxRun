@@ -446,3 +446,12 @@ do not pop. Masked empty integer stores write the signed indefinite value
 at the exact destination width; unmasked stores do not write. Native and
 guest tests cover flags, deferred exceptions and atomic memory faults.
 Raw CPU feature reporting is unchanged; exact Arch boot is not complete.
+
+### v0.35.80: x87 register payloads and basic MMX moves
+
+Popping or resetting the x87 stack preserves the physical register
+payloads, including slots marked empty. Bare MMX MOVQ and EMMS share
+that register file and reproduce native TOP/tag transitions. MOVQ uses
+exactly eight operand bytes, including unaligned memory and split-page
+faults. This does not advertise full FPU, SSE or SSE2 support and does
+not make Arch Linux bootable yet.

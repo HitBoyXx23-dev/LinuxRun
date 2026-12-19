@@ -13,6 +13,7 @@ jobs:
         with:
           node-version: 22
       - run: node tests/test.js
+      - run: node tests/mmx-move-faults.js
       - run: node --test tests/serial-terminal.js
       - name: Compare SSE square roots with native x86-64
         if: runner.os == 'Linux' && runner.arch == 'X64'
@@ -136,3 +137,13 @@ jobs:
         run: |
           cc -O2 -Wall -Wextra -Werror tests/x87-empty-operand-oracle.c -o "$RUNNER_TEMP/x87-empty-operand-oracle"
           "$RUNNER_TEMP/x87-empty-operand-oracle" | node tests/x87-empty-operand-diff.js
+      - name: Compare dormant x87 and MMX alias state with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-dormant-oracle.c -o "$RUNNER_TEMP/x87-dormant-oracle"
+          "$RUNNER_TEMP/x87-dormant-oracle" | node tests/x87-dormant-diff.js
+          cc -O2 -Wall -Wextra -Werror tests/mmx-move-oracle.c -o "$RUNNER_TEMP/mmx-move-oracle"
+          "$RUNNER_TEMP/mmx-move-oracle" | node tests/mmx-move-diff.js
+          cc -O2 -Wall -Wextra -Werror tests/mmx-pending-oracle.c -o "$RUNNER_TEMP/mmx-pending-oracle"
+          "$RUNNER_TEMP/mmx-pending-oracle"

@@ -582,3 +582,17 @@ exact sign-bit-only results after complete translation. Native suite covers
 non-stack invalid exceptions or dormant register bits. Empty x87 register
 moves, full FX/MMX state convergence, other arithmetic exception paths,
 and the exact Arch live shell/installation/reboot remain open.
+
+## v0.35.80
+
+Preserves all eight physical x87 payloads when the FXSAVE logical stack
+rotates (push, one/two pops, FNINIT). The physical abridged FTW remains
+separate. Bare 0F 6F/7F MOVQ and 0F 77 EMMS share this file, set TOP=0,
+and change tags only after any required memory succeeds. MMX result
+registers set bits 64..79; source-only stores keep them unchanged.
+No XMM/MXCSR change and no new CPUID flags. Native end-to-end checks
+compare every physical slot across eight starting TOPs, exact MOVQ
+bytes, and both masked status preservation and pending #MF behavior.
+RIP-relative/base addressing and split page retry use existing paging;
+FSAVE/FRSTOR, x87 register stack controls/moves, additional MMX/SSE
+arithmetic, full CPU state and Arch shell/installation/reboot remain open.

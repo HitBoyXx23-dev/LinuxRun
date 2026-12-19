@@ -1,6 +1,18 @@
 // Shared minimal x87 reset/control/status representation with FXSAVE.
+// FXSAVE stores logical ST(i) payloads but physical tags. Changing TOP
+// must rotate all eight payloads, including bytes in empty registers.
+exports.setTop=(legacy,next)=>{
+ const sw=legacy.readUInt16LE(2),old=(sw>>>11)&7;
+ const bytes=((next-old)&7)*16;
+ if(bytes){
+  const head=Buffer.from(legacy.subarray(32,32+bytes));
+  legacy.copyWithin(32,32+bytes,160);head.copy(legacy,160-bytes);
+ }
+ legacy.writeUInt16LE((sw&~0x3800)|(next<<11),2);
+};
 exports.reset=cpu=>{
  const legacy=cpu.fxLegacy??=Buffer.alloc(160);
+ exports.setTop(legacy,0);
  legacy.fill(0,0,24);legacy.writeUInt16LE(0x037f,0);
 };
 exports.word=(cpu,control)=>cpu.fxLegacy?.readUInt16LE(control?0:2)??(control?0x037f:0);
