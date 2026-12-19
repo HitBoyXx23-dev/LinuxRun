@@ -24,3 +24,14 @@ exports.run=(cpu,op,reg,rm,bus)=>{
   state.writeBigUInt64LE(value,at);state.writeUInt16LE(0xffff,at+8);
  }
 };
+exports.bridge=(cpu,rep,reg,rm)=>{
+ const vector=exports.vector(cpu,false);
+ if(vector)throw Object.assign(Error('MMX/SSE bridge unavailable or pending x87 fault'),{guestSimd:vector});
+ const old=cpu.fxLegacy,top=old?(old.readUInt16LE(2)>>>11)&7:0;
+ const xmm=cpu.xmm??=Array(16).fill(0n);
+ const raw=rep===0xf2?BigInt.asUintN(64,xmm[rm]):old?.readBigUInt64LE(32+16*(((rm&7)-top)&7))??0n;
+ if(!old)env.reset(cpu);
+ const state=cpu.fxLegacy;env.setTop(state,0);state[4]=0xff;
+ if(rep===0xf2){const at=32+16*(reg&7);state.writeBigUInt64LE(raw,at);state.writeUInt16LE(0xffff,at+8);}
+ else xmm[reg]=raw;
+};

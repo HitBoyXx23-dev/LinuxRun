@@ -1,3 +1,4 @@
+const mmx=require('./mmxstate');
 const floatOp=require('./ssefloat');
 const estimate=require('./sse-estimate');
 const packedInt=require('./sseint');
@@ -12,6 +13,7 @@ const maskComparison=ext=>ext===0xc2;
 const gprMove=(ext,rep,override)=>override&&!rep&&(ext===0x6e||ext===0x7e);
 const qwordLoad=(ext,rep,override)=>ext===0x7e&&rep===0xf3&&!override;
 const qwordStore=(ext,rep,override)=>ext===0xd6&&!rep&&override;
+const bridge=(ext,rep,override)=>ext===0xd6&&!override&&(rep===0xf2||rep===0xf3);
 const signMask=(ext,rep,override)=>!rep&&(ext===0x50||(ext===0xd7&&override));
 const wordMove=ext=>ext===0xc4||ext===0xc5;
 const nonTemporal=ext=>ext===0x2b||ext===0xe7;
@@ -24,6 +26,7 @@ const laneMove=ext=>ext===0x12||ext===0x13||ext===0x16||ext===0x17;
 const laneStore=ext=>ext===0x13||ext===0x17;
 const floatInterleave=ext=>ext===0x14||ext===0x15;
 function checkLanePrefixes(ext,locked,rep=false,override=false){
+ if(ext===0xd6&&(locked||(!override&&!rep)||(override&&rep)))throw Object.assign(Error('Invalid MMX/SSE bridge prefix'),{guestSimd:6});
  if(estimate.has(ext)&&(locked||override||(rep&&rep!==0xf3)))throw Object.assign(Error('Invalid SSE estimate prefix'),{guestSimd:6});
  if((locked&&(laneMove(ext)||floatInterleave(ext)||nonTemporal(ext)||wordMove(ext)||minmax(ext)))||(rep&&(wordMove(ext)||ext===0xe7)))
   throw Object.assign(Error('Invalid SIMD register or store prefix'),{guestSimd:6});
@@ -31,6 +34,7 @@ function checkLanePrefixes(ext,locked,rep=false,override=false){
 const isStore=(ext,rep,override)=>[0x11,0x29,0x7f].includes(ext)||
  (ext===0x7e&&gprMove(ext,rep,override))||qwordStore(ext,rep,override)||(!rep&&(laneStore(ext)||nonTemporal(ext)));
 function checkOperand(ext,rep,override,mem){
+ if(bridge(ext,rep,override)&&mem)throw Object.assign(Error('MMX/SSE bridge requires registers'),{guestSimd:6});
  if((nonTemporal(ext)&&!mem)||(ext===0xc5&&override&&mem))throw Object.assign(Error('Invalid SIMD operand form'),{guestSimd:6});
  if(!rep&&!mem&&(laneStore(ext)||(override&&laneMove(ext))))
   throw Object.assign(Error('This SIMD lane move requires memory'),{guestSimd:6});
@@ -107,7 +111,7 @@ function supported(ext,override,rep){
  if(laneMove(ext)||floatInterleave(ext))return !rep;
  if(dataPack(ext)||packedInt.has(ext))return override&&!rep;
  if(shuffle(ext))return ext===0xc6?!rep:rep?!override:override;
- if(gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override)||signMask(ext,rep,override))return true;
+ if(gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override)||bridge(ext,rep,override)||signMask(ext,rep,override))return true;
  if(widthConversion(ext))return !rep||!override;
  if(packedConversion(ext))return !rep||(!override&&rep===0xf3);
  if(rep)return !override&&(ext===0x2a||toInteger(ext)||maskComparison(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11||(rep!==0xf2&&(ext===0x6f||ext===0x7f)));
@@ -117,7 +121,7 @@ function size(ext,rep,override,intBits=32){
  if(ext===0xc4&&override&&!rep)return 2;
  if(!rep&&laneMove(ext))return 8;
  if(gprMove(ext,rep,override))return intBits/8;
- if(qwordLoad(ext,rep,override)||qwordStore(ext,rep,override))return 8;
+ if(qwordLoad(ext,rep,override)||qwordStore(ext,rep,override)||bridge(ext,rep,override))return 8;
  if(widthConversion(ext))return override?16:rep===0xf3?4:8;
  if(rep&&ext===0x2a)return intBits/8;
  if(comparison(ext))return override?8:4;
@@ -127,6 +131,7 @@ function size(ext,rep,override,intBits=32){
 function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
  checkOperand(ext,rep,override,mem);
  requireSse(cpu);
+ if(bridge(ext,rep,override)){mmx.bridge(cpu,rep,reg,rm);return;}
  const xmm=cpu.xmm??=Array(16).fill(0n),store=isStore(ext,rep,override);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
  const unaligned=(ext===0xc4&&override&&!rep)||(!rep&&laneMove(ext))||gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override);
