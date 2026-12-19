@@ -35,7 +35,12 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
  put(destination,Number(BigInt.asUintN(width,v)));
  this.cf=this.of=full!==v;
 };
-if(op===0x0f){const ext=fetch();if(locked&&ext!==0xc7)throw Error('Unsupported protected LOCK operation');if(xmmOps.supported(ext,override,rep)){
+if(op===0x0f){const ext=fetch();
+if(override&&xmmOps.immediateShift(ext)){
+ xmmOps.checkShiftPrefixes(rep,locked);
+ return xmmOps.runImmediateShift(this,ext,fetch(),false,fetch);
+}
+if(locked&&ext!==0xc7)throw Error('Unsupported protected LOCK operation');if(xmmOps.supported(ext,override,rep)){
  const x=decode(xmmOps.size(ext,rep,override)),mem=!!x.address,store=xmmOps.isStore(ext,rep,override);
  xmmOps.checkOperand(ext,rep,override,mem);
  const control=xmmOps.immediate(ext)?fetch():0;

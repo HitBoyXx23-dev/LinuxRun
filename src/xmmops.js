@@ -19,6 +19,36 @@ const shuffle=ext=>ext===0xc6||ext===0x70;
 const immediate=ext=>maskComparison(ext)||shuffle(ext);
 const widthConversion=ext=>ext===0x5a;
 const variableShift={0xd1:[16,'r'],0xd2:[32,'r'],0xd3:[64,'r'],0xe1:[16,'a'],0xe2:[32,'a'],0xf1:[16,'l'],0xf2:[32,'l'],0xf3:[64,'l']};
+const immediateShift=ext=>ext>=0x71&&ext<=0x73;
+function shiftedLanes(a,n,op,count){
+ const w=BigInt(n),mask=(1n<<w)-1n;
+ if(count>=w&&op!=='a')return 0n;
+ const shift=count>=w?w-1n:count;
+ let out=0n;
+ for(let i=0n;i<128n;i+=w){
+  const lane=(a>>i)&mask;
+  const v=op==='a'?BigInt.asIntN(n,lane)>>shift:op==='r'?lane>>shift:lane<<shift;
+  out|=(v&mask)<<i;
+ }
+ return out;
+}
+function requireSse(cpu){
+ if(cpu.cr?.[0]&4||!(cpu.cr?.[4]&512))throw Object.assign(Error('SSE unavailable'),{guestSimd:6});
+ if(cpu.cr?.[0]&8)throw Object.assign(Error('SSE device not available'),{guestSimd:7});
+}
+function runImmediateShift(cpu,ext,modrm,highRegister,fetch){
+ const sub=(modrm>>3)&7;
+ const byteShift=ext===0x73&&(sub===3||sub===7);
+ const op=sub===2?'r':sub===6?'l':sub===4&&ext!==0x73?'a':null;
+ if(modrm<0xc0||(!byteShift&&!op))throw Object.assign(Error('Invalid immediate SSE2 shift operand'),{guestSimd:6});
+ const count=BigInt(fetch());
+ requireSse(cpu);
+ const reg=(modrm&7)+(highRegister?8:0),xmm=cpu.xmm??=Array(16).fill(0n),a=xmm[reg];
+ xmm[reg]=byteShift?(count>=16n?0n:sub===3?a>>(count*8n):bits(128,a<<(count*8n))):shiftedLanes(a,16<<(ext-0x71),op,count);
+}
+function checkShiftPrefixes(rep,locked){
+ if(rep||locked)throw Object.assign(Error('Invalid immediate SSE shift prefix'),{guestSimd:6});
+}
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
  if(shuffle(ext))return ext===0xc6?!rep:rep?!override:override;
@@ -38,8 +68,7 @@ function size(ext,rep,override,intBits=32){
 }
 function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
  checkOperand(ext,rep,override,mem);
- if(cpu.cr?.[0]&4||!(cpu.cr?.[4]&512))throw Object.assign(Error('SSE unavailable'),{guestSimd:6});
- if(cpu.cr?.[0]&8)throw Object.assign(Error('SSE device not available'),{guestSimd:7});
+ requireSse(cpu);
  const xmm=cpu.xmm??=Array(16).fill(0n),store=isStore(ext,rep,override);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
  const unaligned=gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override);
@@ -102,16 +131,8 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   xmm[reg]=out;return;
  }
  if(variableShift[ext]){
-  const [n,op]=variableShift[ext],w=BigInt(n),mask=(1n<<w)-1n,count=bits(64,b);
-  if(count>=w&&op!=='a'){xmm[reg]=0n;return;}
-  const shift=count>=w?w-1n:count;
-  let out=0n;
-  for(let i=0n;i<128n;i+=w){
-   const lane=(a>>i)&mask;
-   const v=op==='a'?BigInt.asIntN(n,lane)>>shift:op==='r'?lane>>shift:lane<<shift;
-   out|=(v&mask)<<i;
-  }
-  xmm[reg]=out;return;
+  const [n,op]=variableShift[ext];
+  xmm[reg]=shiftedLanes(a,n,op,bits(64,b));return;
  }
  if(packedConversion(ext)){
   const mx=cpu.mxcsr??0x1f80,mask=0xffffffffn;
@@ -191,4 +212,4 @@ function commitExceptions(cpu,mx,flags){
  }
  cpu.mxcsr=mx|flags;
 }
-module.exports={supported,size,run,isStore,checkOperand,gprMove,immediate};
+module.exports={supported,size,run,isStore,checkOperand,gprMove,immediate,immediateShift,checkShiftPrefixes,runImmediateShift};

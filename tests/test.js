@@ -1896,3 +1896,40 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  assert.equal(x64.xmm[8],0x123456789abcdef0445566778899aabbn);assert.equal(x64.mxcsr,0x1f00);
  console.log('Long SHUFPD RIP-relative m128 uses post-immediate IP and ignores high selector bits passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([16,0,0,0,512]);c.mxcsr=0x1f00;
+ c.xmm=Array(16).fill(0xfeedn);c.xmm[1]=0x80007fffffff4000ffff0001abcd1234n;
+ c.mem.set([0x66,0x0f,0x71,0xe1,0x80,0x66,0x0f,0x72,0xf1,0x20],0x7c00);
+ c.cf=c.z=c.of=true;c.step();
+ assert.equal(c.xmm[1],0xffff0000ffff0000ffff0000ffff0000n);
+ assert.equal(c.xmm[4],0xfeedn);
+ c.step();assert.equal(c.xmm[1],0n);assert.equal(c.ip,0x7c0a);
+ assert(c.cf&&c.z&&c.of);assert.equal(c.mxcsr,0x1f00);
+ console.log('Real immediate PSRAW sign-fills for unsigned imm8, PSLLD zeroes at width passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x11,0,0,0,512]);c.protectedCS={...d,code:true};c.protectedSegments={};
+ c.xmm=Array(16).fill(0n);c.xmm[3]=0x110203040506070809101112131415ffn;
+ c.mem.set([0x66,0x0f,0x73,0xdb,0x0f],0x7c00);
+ c.step();assert.equal(c.xmm[3],0x11n);
+ const invalid=[[0x66,0x0f,0x73,0x1d],[0x66,0x0f,0x73,0xe3],[0xf0,0x66,0x0f,0x73,0xfb],[0xf3,0x66,0x0f,0x73,0xfb]];
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ for(const code of invalid){
+  c.ip=0x7c10;c.mem.set(code,c.ip);c.step();
+  assert.deepEqual(fault,[6,undefined,0x7c10]);assert.equal(c.xmm[3],0x11n);
+ }
+ c.ip=0x7c20;c.mem.set([0x66,0x0f,0x73,0xfb,0x01],c.ip);c.cr[0]|=8;c.step();
+ assert.deepEqual(fault,[7,undefined,0x7c20]);assert.equal(c.xmm[3],0x11n);
+ c.cr[0]&=~8;c.step();assert.equal(c.xmm[3],0x1100n);
+ console.log('Protected immediate shifts reject memory and invalid selectors or prefixes, and retry after #NM passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f00;
+ x64.xmm[1]=0x5678n;x64.xmm[9]=0x110203040506070809101112131415ffn;
+ x64.mem.set([0x66,0x45,0x0f,0x73,0xf9,0x0f,0x66,0x45,0x0f,0x73,0xd9,0xff],0xad00);
+ x64.step();assert.equal(x64.xmm[9],0xff000000000000000000000000000000n);
+ x64.step();assert.equal(x64.xmm[9],0n);assert.equal(x64.xmm[1],0x5678n);
+ assert.equal(x64.rip,0xad0cn);assert.equal(x64.mxcsr,0x1f00);
+ console.log('Long immediate PSLLDQ and PSRLDQ use REX.B for destination, ignore REX.R passed');
+}

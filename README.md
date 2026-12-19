@@ -403,3 +403,11 @@ encodings checked against actual x86-64 hardware. Packed operands are
 16 bytes even for the F2/F3 encodings. The low/high halfword variants copy
 the untouched half from the source register or memory. This does not add
 MMX PSHUFW or AVX encodings. See [Intel's PSHUFLW reference](https://intel.github.io/SDM/instruction/PSHUFLW.html).
+
+### v0.35.75: packed immediate SSE2 shifts
+
+Supports PSRLW/D/Q, PSRAW/D, PSLLW/D/Q, PSRLDQ and PSLLDQ on XMM
+registers. All 256 counts run against native x86-64 for each operation.
+The emulator uses the unmasked imm8 count and preserves MXCSR and EFLAGS.
+MMX is not included. This change does not advertise new CPU feature bits
+or establish that the official Arch ISO can reach its live shell.

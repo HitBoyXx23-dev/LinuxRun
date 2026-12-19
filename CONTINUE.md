@@ -524,3 +524,15 @@ guest tests also cover m128 alignment, page-fault restart and scalar-prefix
 variants' packed memory width. Next CPU tranche: unpack/pack, immediate
 packed shifts, remaining x87 state and exception behavior. No feature-bit
 changes. An exact Arch live shell, installation and reboot are still gating.
+
+## v0.35.75
+
+Ten immediate SSE2 shifts now share lane arithmetic with the variable-count
+shifts. Real, protected and long-mode decoding validates the register-only
+forms before any operand address handling; long mode extends the destination
+using REX.B and ignores REX.R on the opcode extension. The native oracle
+runs all 256 counts with 16 data patterns. Guest regressions cover signed
+saturation, whole-register byte movement, precise invalid encodings and #NM
+retry. Next: packed interleave and saturating pack, then audit the remaining
+x87 and MMX/state behavior before changing any feature bits. Arch live
+shell, installation and reboot remain required.

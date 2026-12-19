@@ -14,6 +14,10 @@ module.exports=CPU=>{
    op=this.byte();
   }
   const ext=op===0x0f?this.byte():-1;
+  if(override&&xmmOps.immediateShift(ext)){
+   xmmOps.checkShiftPrefixes(rep,locked);
+   return xmmOps.runImmediateShift(this,ext,this.byte(),false,()=>this.byte());
+  }
   const simd=xmmOps.supported(ext,override,rep);
   if(!simd&&((ext!==0xc7&&ext!==0xae)||override||rep)){this.ip=start;return prior.call(this);}
   const m=this.byte(),mode=m>>>6,rm=m&7,sub=(m>>>3)&7;

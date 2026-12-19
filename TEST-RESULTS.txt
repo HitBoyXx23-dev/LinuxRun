@@ -1,11 +1,12 @@
-LinuxRun 0.35.74 preview. Linux x86-64, Node.js 24.24.0.
-- CPU/device suite: node tests/test.js (298 passing).
+LinuxRun 0.35.75 preview. Linux x86-64, Node.js 24.24.0.
+- CPU/device suite: node tests/test.js (301 passing).
 - Serial terminal: node --test tests/serial-terminal.js (1 passing).
 - All optional native SSE/x87 steps passed on Linux with fortified libc.
-- New: 20,480 native SSE shuffle results, exhaustive imm8 coverage for five
-  instructions, with alias cases, sticky flags unchanged and exact lane data.
-- Guest decoder checks include 16-byte F2/F3 memory width, alignment and precise
-  page-fault restart, different source/destination halves and RIP-relative imm8.
+- New: 40,960 native immediate shift results checked through the long-mode
+  decoder. All ten forms, 256 unsigned imm8 values, 16 input patterns, x86
+  decoded XMM8 destination with REX.B and ignored REX.R.
+- Guest checks include real, protected and long modes; decoder faults and
+  #NM retry preserve destination, and successful shifts leave flags unchanged.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468

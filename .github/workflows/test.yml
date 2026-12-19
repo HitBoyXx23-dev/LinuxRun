@@ -106,3 +106,9 @@ jobs:
         run: |
           cc -O2 -msse2 -mno-avx -Wall -Wextra -Werror tests/sse-shuffle-oracle.c -o "$RUNNER_TEMP/sse-shuffle-oracle"
           "$RUNNER_TEMP/sse-shuffle-oracle" | node tests/sse-shuffle-diff.js
+      - name: Compare all SSE2 packed shift immediates with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -msse2 -mno-avx -Wall -Wextra -Werror tests/sse-immediate-shift-oracle.c -o "$RUNNER_TEMP/sse-immediate-shift-oracle"
+          "$RUNNER_TEMP/sse-immediate-shift-oracle" | node tests/sse-immediate-shift-diff.js
