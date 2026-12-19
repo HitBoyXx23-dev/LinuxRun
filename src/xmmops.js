@@ -6,13 +6,17 @@ const base=new Set([0x10,0x11,0x28,0x29,0x54,0x55,0x56,0x57]);
 const toInteger=ext=>ext===0x2c||ext===0x2d;
 const comparison=ext=>ext===0x2e||ext===0x2f;
 const maskComparison=ext=>ext===0xc2;
+const widthConversion=ext=>ext===0x5a;
+const variableShift={0xd1:[16,'r'],0xd2:[32,'r'],0xd3:[64,'r'],0xe1:[16,'a'],0xe2:[32,'a'],0xf1:[16,'l'],0xf2:[32,'l'],0xf3:[64,'l']};
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(widthConversion(ext))return !rep||!override;
  if(packedConversion(ext))return !rep||(!override&&rep===0xf3);
  if(rep)return !override&&(ext===0x2a||toInteger(ext)||maskComparison(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11||(rep!==0xf2&&(ext===0x6f||ext===0x7f)));
- return maskComparison(ext)||comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&packed.has(ext));
+ return maskComparison(ext)||comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&(packed.has(ext)||Object.hasOwn(variableShift,ext)));
 }
 function size(ext,rep,override,intBits=32){
+ if(widthConversion(ext))return override?16:rep===0xf3?4:8;
  if(rep&&ext===0x2a)return intBits/8;
  if(comparison(ext))return override?8:4;
  return rep&&(maskComparison(ext)||toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11)?(rep===0xf2?8:4):16;
@@ -22,10 +26,10 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  if(cpu.cr?.[0]&8)throw Object.assign(Error('SSE device not available'),{guestSimd:7});
  const xmm=cpu.xmm??=Array(16).fill(0n),store=[0x11,0x29,0x7f].includes(ext);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
- const align=packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
+ const align=widthConversion(ext)?override:packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
-  if(packedConversion(ext))throw Object.assign(Error('Unaligned packed conversion operand'),{guestSimd:13,errorCode:0});
+  if(packedConversion(ext)||widthConversion(ext)||variableShift[ext])throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(store){
@@ -45,6 +49,30 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   writeInt(reg,raw);return;
  }
  const a=xmm[reg];
+ if(widthConversion(ext)){
+  const src=(override||rep===0xf2)?64:32,dst=96-src,n=rep?1:2,mx=cpu.mxcsr??0x1f80;
+  const srcMask=(1n<<BigInt(src))-1n,dstMask=(1n<<BigInt(dst))-1n;
+  let out=rep?a&~dstMask:0n,flags=0;
+  for(let i=0;i<n;i++){
+   const v=floatOp.convertWidth((b>>BigInt(src*i))&srcMask,src,dst,mx);
+   out|=v.raw<<BigInt(dst*i);flags|=v.flags;
+  }
+  if((flags&3)&~(mx>>>7))flags&=3;
+  commitExceptions(cpu,mx,flags);
+  xmm[reg]=out;return;
+ }
+ if(variableShift[ext]){
+  const [n,op]=variableShift[ext],w=BigInt(n),mask=(1n<<w)-1n,count=bits(64,b);
+  if(count>=w&&op!=='a'){xmm[reg]=0n;return;}
+  const shift=count>=w?w-1n:count;
+  let out=0n;
+  for(let i=0n;i<128n;i+=w){
+   const lane=(a>>i)&mask;
+   const v=op==='a'?BigInt.asIntN(n,lane)>>shift:op==='r'?lane>>shift:lane<<shift;
+   out|=(v&mask)<<i;
+  }
+  xmm[reg]=out;return;
+ }
  if(packedConversion(ext)){
   const mx=cpu.mxcsr??0x1f80,mask=0xffffffffn;
   let out=0n,flags=0;

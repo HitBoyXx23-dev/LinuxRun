@@ -3,6 +3,7 @@ on: [push, pull_request]
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -83,3 +84,13 @@ jobs:
         run: |
           cc -O2 -Wall -Wextra -Werror tests/x87-unary-oracle.c -o "$RUNNER_TEMP/x87-unary-oracle"
           "$RUNNER_TEMP/x87-unary-oracle" | node tests/x87-unary-diff.js
+      - name: Compare SSE width conversions and packed shifts with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/sse-width-oracle.c -o "$RUNNER_TEMP/sse-width-oracle"
+          "$RUNNER_TEMP/sse-width-oracle" | node tests/sse-width-diff.js
+          cc -O2 -Wall -Wextra -Werror tests/sse-shift-oracle.c -o "$RUNNER_TEMP/sse-shift-oracle"
+          "$RUNNER_TEMP/sse-shift-oracle" | node tests/sse-shift-diff.js
+          cc -O2 -Wall -Wextra -Werror tests/sse-width-fault-oracle.c -o "$RUNNER_TEMP/sse-width-fault-oracle"
+          node tests/sse-width-fault-diff.js "$RUNNER_TEMP/sse-width-fault-oracle"

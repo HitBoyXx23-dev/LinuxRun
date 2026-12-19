@@ -19,7 +19,7 @@ static void fault(int signal, siginfo_t *info, void *context){
     buf[8]=' ';
     for(unsigned i=0;i<4;++i)puthex(buf+9+8*i,v[3-i]);
     buf[41]='\n';
-    (void)write(1,buf,sizeof(buf));
+    if(write(1,buf,sizeof(buf))!=(ssize_t)sizeof(buf))_exit(5);
     _exit(0);
 }
 int main(int argc,char **argv){

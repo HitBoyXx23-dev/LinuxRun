@@ -485,3 +485,24 @@ Full x87/SSE coverage and a successful official Arch live boot remain release
 requirements. Keep CPUID conservative; do not bypass the Arch feature check.
 Next steps include the width-changing packed/scalar float conversions
 (0F 5A), outstanding SSE/SSE2 vector operations, and x87 exception semantics.
+
+## v0.35.72 and next release gates
+
+Implemented all four canonical legacy 0F 5A width conversions and eight
+legacy 66-prefixed SSE2 variable-count shifts. Tests compare native result
+bits, MXCSR, exception frames, effective address widths and register merging.
+The narrowing-specific tininess rule is intentionally not generalized to
+other IEEE operations until cross-checked.
+
+1. Fill the remaining basic XMM data movement paths: MOVD/MOVQ to/from general
+   registers, shuffles, unpack, and MOVMSK*/PMOVMSKB. Add exact native oracles.
+2. Cover remaining SSE arithmetic and packed integer groups, x87 stack/fault
+   behavior and state restore. Add an instruction/exception coverage ledger;
+   never set feature bits solely to pass boot.
+3. Boot the unchanged exact ISO to its live shell, then verify disk install,
+   reboot into the installed system, and console on both supported host OSes.
+   Synthetic guests, CI regression tests and an ISOLINUX menu do not meet that gate.
+
+CI: 0.35.71's Ubuntu job compiled with fortified libc and rejected an unchecked
+signal-frame output write under -Werror. The affected native oracles now check the
+write result. The test matrix no longer cancels the other OS when one job fails.

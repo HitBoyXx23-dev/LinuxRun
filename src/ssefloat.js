@@ -12,7 +12,7 @@ function unpack(raw,l,mx){
  if(!exponent&&(mx&0x40))return {n:0n,e:0,negative,flags:0};
  return {n:fraction+(exponent?l.base:0n),e:(exponent||1)-l.bias-l.m,negative,flags:!exponent&&fraction?denormal:0};
 }
-function rounded(n,d,power,negative,l,mx){
+function rounded(n,d,power,negative,l,mx,widthConvert=false){
  const sign=negative?l.sign:0n,mode=(mx>>>13)&3,emin=1-l.bias;
  if(!n)return {raw:sign,flags:0};
  let top=bitLength(n)-bitLength(d);
@@ -26,11 +26,21 @@ function rounded(n,d,power,negative,l,mx){
  if(!subnormal&&result>=l.base*2n){result>>=1n;actual++;}
  if(actual>l.bias){
   const inf=mode===0||(mode===1&&negative)||(mode===2&&!negative);
-  return {raw:sign|(inf?(BigInt(l.emax)<<l.M):((BigInt(l.emax-1)<<l.M)|(l.base-1n))),flags:overflow|precision};
+  return {raw:sign|(inf?(BigInt(l.emax)<<l.M):((BigInt(l.emax-1)<<l.M)|(l.base-1n))),flags:overflow|(widthConvert&&!(mx&0x400)?0:precision)};
  }
  const exponent=subnormal?(result>=l.base?1:0):actual+l.bias;
- if((mx&0x8000)&&exponent===0&&result!==0n)return {raw:sign,flags:underflow|precision};
- return {raw:sign|(BigInt(exponent)<<l.M)|(result&(l.base-1n)),flags:residue?precision|(subnormal&&exponent===0?underflow:0):0};
+ let tiny=subnormal&&exponent===0;
+ if(widthConvert&&subnormal){
+  tiny=true;
+  if(actual===emin-1){
+   const unbounded=2n*numerator/denominator,r=2n*numerator%denominator;
+   const inc=r!==0n&&(mode===0?(2n*r>denominator||(2n*r===denominator&&!!(unbounded&1n))):mode===1?negative:mode===2?!negative:false);
+   tiny=unbounded+BigInt(inc)<2n*l.base;
+  }
+ }
+ if((mx&0x8000)&&tiny&&(!widthConvert||!!(mx&0x800))&&(widthConvert||result!==0n))return {raw:sign,flags:underflow|precision};
+ const flags=tiny&&widthConvert&&!(mx&0x800)?underflow:(residue?precision:0)|(tiny&&residue?underflow:0);
+ return {raw:sign|(BigInt(exponent)<<l.M)|(result&(l.base-1n)),flags};
 }
 // Integer square root of an exactly scaled binary operand. For binary32 and
 // binary64, every nonzero representable input produces a normal square root.
@@ -125,3 +135,17 @@ function fromInteger(src,intBits,width,mx){
  return rounded(negative?-value:value,1n,0,negative,layout(width),mx);
 }
 module.exports.fromInteger=fromInteger;
+
+function convertWidth(raw,srcWidth,dstWidth,mx){
+ const src=layout(srcWidth),dst=layout(dstWidth),x=unpack(raw,src,mx);
+ if(x.special){
+  const sign=x.negative?dst.sign:0n,inf=BigInt(dst.emax)<<dst.M;
+  if(x.special==='inf')return {raw:sign|inf,flags:0};
+  const payload=raw&(src.base-1n),shift=dst.M-src.M;
+  return {raw:sign|inf|(dst.base>>1n)|(shift<0n?payload>>-shift:payload<<shift),flags:x.signaling?invalid:0};
+ }
+ const out=rounded(x.n,1n,x.e,x.negative,dst,mx,true);
+ out.flags|=x.flags;
+ return out;
+}
+module.exports.convertWidth=convertWidth;

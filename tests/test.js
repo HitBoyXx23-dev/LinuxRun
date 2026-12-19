@@ -1756,3 +1756,46 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  assert.equal(x64.xmm[9],0x8000000080000000ffffffff00000001n);
  console.log('Long CVTTPS2DQ truncates all four lanes independent of RC with REX and RIP-relative memory passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([0x10,0,0,0,512]);c.mxcsr=0x1f80;
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0x5ecdeeffffffffffffffffffffffffffn;
+ c.mem.writeFloatLE(-1.5,0xfff8);c.mem.writeFloatLE(3,0xfffc);
+ c.mem.set([0x0f,0x5a,0x06,0xf8,0xff],0x7c00);
+ c.cf=true;c.step();assert.equal(c.ip,0x7c05);assert(c.cf);
+ assert.equal(c.xmm[0],0x4008000000000000bff8000000000000n);
+ console.log('Real CVTPS2PD uses unaligned 64-bit memory through segment end passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x11,0,0,0,1536]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.xmm=Array(16).fill(0n);c.xmm[1]=0xFFFFFFFFFFFFFFFF0000000000000001n;
+ c.xmm[0]=0x123456789abcdef0000000000000000n;c.mxcsr=0x1f00;
+ c.xmm[2]=0x00000000000000017ff0000000000001n;
+ c.mem.set([0x66,0x0f,0x5a,0xc2,0x66,0x0f,0xf3,0xc1],0x7c00);
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ const before=c.xmm[0];c.step();
+ assert.deepEqual(fault,[19,undefined,0x7c00]);assert.equal(c.xmm[0],before);
+ assert.equal(c.mxcsr&63,3);
+ c.mxcsr=0x1f80;c.step();assert.equal(c.xmm[0],0x7fc00000n);
+ c.step();assert.equal(c.xmm[0],0xff800000n);
+ console.log('Protected CVTPD2PS zeroes high half; packed shift ignores count register high half passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f80;
+ x64.xmm[8]=0x112233445566778899aabbccddeeff00n;x64.xmm[9]=0xbff8000000000000n;
+ x64.mem.set([0xf2,0x45,0x0f,0x5a,0xc1,0x66,0x45,0x0f,0xe2,0xc1],0xad00);
+ x64.step();assert.equal(x64.xmm[8],0x112233445566778899aabbccbfc00000n);
+ x64.step();assert.equal(x64.xmm[8],0x0000000000000000ffffffffffffffffn);
+ console.log('Long CVTSD2SS preserves upper 96 bits and PSRAD saturates large arithmetic count passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f80;
+ x64.xmm[8]=0x5ecdeeffffffffffffffffffffffffffn;
+ x64.reg64[3]=0xae03n;x64.mem.writeFloatLE(1.5,0xae03);
+ x64.mem.set([0xf3,0x44,0x0f,0x5a,0x03,0x66,0x44,0x0f,0xd1,0x03],0xad00);
+ x64.step();assert.equal(x64.xmm[8],0x5ecdeeffffffffff3ff8000000000000n);
+ const old=x64.longInterrupt; let fault;x64.longInterrupt=(v,e)=>{fault=[v,e,x64.rip];};
+ try{x64.step();assert.deepEqual(fault,[13,0,0xad05n]);assert.equal(x64.xmm[8],0x5ecdeeffffffffff3ff8000000000000n);}
+ finally{x64.longInterrupt=old;}
+ console.log('Long CVTSS2SD unaligned scalar memory and precise packed shift alignment #GP passed');
+}

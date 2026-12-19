@@ -376,3 +376,13 @@ An unmasked exception does not write a partial vector. If an invalid input
 traps, it suppresses newly computed precision status while preserving any
 already-sticky flags. Legacy packed memory operands must be 16-byte aligned.
 See [Intel’s integer conversion reference](https://intel.github.io/SDM/category/integer-conversion.html).
+
+### v0.35.72: SSE width conversions and packed shifts
+
+Adds the four legacy CVTPS2PD/CVTPD2PS/CVTSS2SD/CVTSD2SS forms, plus eight
+SSE2 variable-count packed logical and arithmetic shifts. It handles signed
+NaNs, denormals, precise destination suppression, scalar upper-lane preservation
+and unsigned shift counts from the source's low 64 bits. This does not add
+immediate shifts (0F 71/72/73), MMX or AVX forms.
+See Intel's references for [width conversions](https://intel.github.io/SDM/category/fp-conversion.html)
+and [integer shifts](https://intel.github.io/SDM/category/integer-shift.html).

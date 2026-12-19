@@ -1,16 +1,17 @@
-LinuxRun 0.35.71 preview. Linux x86-64, Node.js 24.24.0.
-- CPU/device suite: node tests/test.js (286 passing).
+LinuxRun 0.35.72 preview. Linux x86-64, Node.js 24.24.0.
+- CPU/device suite: node tests/test.js (290 passing).
 - Serial terminal regression: node --test tests/serial-terminal.js (1 passing).
-- All native SSE/x87 test steps passed on Linux.
-- New 7,680 SSE2 packed integer conversion result and MXCSR comparisons;
-  an additional eight Linux x86-64 fault frames matched destination and MXCSR.
-- End-to-end decoder coverage: real, protected and long modes, all four lanes,
-  unmasked invalid vs precision, alignment #GP and RIP-relative memory.
+- All native SSE/x87 regression steps passed on Linux.
+- Newly compared 17,920 SSE width conversions and 9,216 SSE2 packed shifts
+  to actual host CPU results. All 12 native width-conversion fault frames
+  matched, including invalid/denormal and underflow/overflow priority.
+- Real/protected/long guest decoder regressions check memory widths,
+  register merging/zeroing, unchanged flags and exact fault destination.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468
-Matches previously signature-verified ISO. Uses LinuxRun alone.
-FPU/SSE/SSE2 CPUID bits are intentionally not advertised while incomplete.
+Matches the previously signature-verified ISO. Uses LinuxRun alone.
+FPU/SSE/SSE2 CPUID bits intentionally remain unadvertised while incomplete.
 No Arch shell, installation, reboot or Windows host Arch run was verified.
 
 Reproduce with Node 22+:
