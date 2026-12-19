@@ -1,0 +1,36 @@
+const assert=require('node:assert/strict'),{CPU}=require('../src/pc');
+const rows=require('node:fs').readFileSync(0,'utf8').trim().split('\n');
+assert.equal(rows.length,4160);
+const opcodes=[0xec,0xed,0xe8,0xe9,0xdc,0xdd,0xd8,0xd9,0xe0,0xe3,0xd5,0xe5,0xe4,0xf4,0xf5,0xf6];
+const bits=x=>BigInt('0x'+Buffer.from(x,'hex').reverse().toString('hex'));
+const seen=new Set(),p=0x610,pc=0x7c00,flat={base:0,limit:0xffffffff,wide:true,writable:true};
+const r=new CPU(),c=new CPU(),l=new CPU();
+r.cr=new Uint32Array([32,0,0,0,512]);c.cr=new Uint32Array([33,0,0,0,512]);
+c.protectedCS={...flat,code:true};c.protectedSegments={ds:flat};
+l.cr=new Uint32Array([0x80010021,0,0,0x2000,544]);l.efer=256n;
+for(const [a,v] of [[0x2000,0x3003n],[0x3000,0x4003n],[0x4000,0x83n]])l.mem.writeBigUInt64LE(v,a);
+l.enter64(pc,8,{...flat,code:true,wide:false,long:true});
+for(const text of rows){
+ const [op1,k1,x,y,z]=text.split(' '),op=+op1,k=+k1;
+ assert(Number.isInteger(op)&&op>=0&&op<16&&Number.isInteger(k)&&k>=0&&k<260,text);
+ const key=op*260+k;assert(!seen.has(key),text);seen.add(key);
+ const cpu=[r,c,l][k%3],long=cpu===l,real=cpu===r,useMem=k%7!==0&&k%2===0,alias=k%7===0;
+ const a=bits(x),b=bits(y),want=bits(z),dst=long?10:2,src=alias?dst:long?13:5;
+ const code=[0x66,...(long?[useMem?0x44:0x45]:[]),0x0f,opcodes[op]];
+ if(useMem)code.push(0x10+(real?6:long?4:5),...(long?[0x25]:[]),p&255,p>>>8,...(real?[]:[0,0]));
+ else code.push(0xd0+(src&7));
+ if(long)cpu.rip=BigInt(pc);else cpu.ip=pc;
+ cpu.xmm=Array(16).fill(0x5040ffeeddn);cpu.mxcsr=0x5fc0;
+ cpu.xmm[dst]=a;if(!alias)cpu.xmm[src]=b;
+ const old=cpu.xmm.slice();old[dst]=want;
+ cpu.mem.set(Buffer.from(y,'hex'),p);cpu.mem.set(code,pc);
+ cpu.cf=true;cpu.z=false;cpu.of=true;cpu.pf=true;cpu.sf=false;cpu.af=true;
+ cpu.step();
+ assert.deepEqual(cpu.xmm,old,text);
+ assert.equal(cpu.mxcsr,0x5fc0,text);
+ assert.deepEqual([cpu.cf,cpu.z,cpu.of,cpu.pf,cpu.sf,cpu.af],[true,false,true,true,false,true],text);
+ if(long)assert.equal(cpu.rip,BigInt(pc+code.length),text);
+ else assert.equal(cpu.ip,pc+code.length,text);
+ assert.equal(Buffer.from(cpu.mem.subarray(p,p+16)).toString('hex'),y,text);
+}
+console.log('All 4,160 native SSE2 saturating, averaging, multiply and SAD results passed');

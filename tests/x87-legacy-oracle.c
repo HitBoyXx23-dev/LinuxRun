@@ -1,5 +1,6 @@
 /* Legacy x87 state image oracle, using native x86-64 operand-size forms. */
 #include <stdint.h>
+#include <cpuid.h>
 #include <stdio.h>
 #include <string.h>
 static void word(unsigned char *b,unsigned o,uint16_t v){memcpy(b+o,&v,2);}
@@ -35,7 +36,9 @@ static void run(unsigned wide,unsigned top,unsigned type){
  #define DO(PFX) __asm__ volatile("fninit; fxrstor64 %3; " PFX "frstor %4; fxsave64 %1; " PFX "fnsave %0; fxsave64 %2; fninit" \
   : "=m"(output),"=m"(during),"=m"(after):"m"(vector),"m"(start):"memory","st","xmm0")
  if(wide)DO("");else DO("data16 ");
- printf("%u %u %u ",wide,top,type);
+ unsigned eax,ebx,ecx,edx;
+ unsigned deprecated=__get_cpuid_count(7,0,&eax,&ebx,&ecx,&edx)?((ebx>>13)&1u):0;
+ printf("%u %u %u %u ",wide,top,type,deprecated);
  hex(start,n);putchar(' ');hex(output,n+1);putchar(' ');
  hex(during,5);putchar(' ');hex(after,5);putchar(' ');
  hex(after+24,4);putchar(' ');hex(after+160,16);putchar(' ');

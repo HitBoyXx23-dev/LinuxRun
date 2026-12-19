@@ -1,6 +1,6 @@
 # LinuxRun
 
-LinuxRun v0.35.82 is a preview of an original Node.js x86 emulator. It
+LinuxRun v0.35.83 is a preview of an original Node.js x86 emulator. It
 does not run a separate emulator behind the CLI. Install Node.js 22 or
 newer; on Windows, you can drop an ISO onto `run.bat` or start it from a
 terminal. Ubuntu and Windows run the CPU regressions; an Arch guest
@@ -494,3 +494,12 @@ rebuild physical tags, and keep XMM/MXCSR separate. A split-page operand
 is checked before changing guest memory or x87 state. FNSAVE can save a
 pending exception before reset; FRSTOR waits on an already pending fault.
 This is not general real-mode environment support or a completed Arch boot.
+
+### v0.35.83: packed SSE2 integer arithmetic
+
+Sixteen 128-bit SSE2 operations now cover saturating addition and
+subtraction, rounded averages, widening and high/low multiplies,
+pairwise multiply-add, and sums of absolute differences. They preserve
+integer flags and MXCSR. The decoder checks the mandatory prefix,
+device availability and 16-byte memory alignment before committing a
+destination. The exact Arch ISO still does not reach a shell.

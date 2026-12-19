@@ -1,13 +1,14 @@
-LinuxRun 0.35.82 preview. Linux x86-64, Node.js 24.24.0.
+LinuxRun 0.35.83 preview. Linux x86-64, Node.js 24.24.0.
 - CPU/device suite: node tests/test.js (313 passing messages).
 - Serial terminal: node --test tests/serial-terminal.js (1 passing).
-- All native CPU suites passed on Linux with fortified libc.
-- New: 80 native x87 legacy states, tested in two guest modes for
-  160 exact format/state comparisons across widths, TOPs, masks, and tags.
-  Also checks XMM/MXCSR isolation and bit-exact dormant payload rotation.
-- Portable legacy tests cover noncommitted split-page save/restore faults,
-  precise retry, existing/restored exception priority, 16-bit protected
-  formats and the long REX.W override.
+- All optional native SSE/x87 suites passed locally with fortified libc.
+- New: 4,160 native SSE2 integer outputs across 16 forms; includes
+  signed/unsigned saturation, average rounding, aliasing, REX, full
+  m128 data, signed multiply-add wrap and independent PSADBW halves.
+- New guest fault matrix checks precise #UD, #NM, #GP and #PF with
+  the destination, integer flags and MXCSR unchanged.
+- The legacy x87 oracle models host CPUID FCS/FDS deprecation to
+  distinguish a hardware selector policy from the guest's legacy policy.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468

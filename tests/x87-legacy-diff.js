@@ -14,10 +14,11 @@ function makeGuest(mode){
  return cpu;
 }
 for(const line of rows){
- const [w,t,k,original,stored,alive,reset,mx,xmm,raw]=line.split(' '),wide=+w,top=+t,type=+k;
+ const [w,t,k,f,original,stored,alive,reset,mx,xmm,raw]=line.split(' '),wide=+w,top=+t,type=+k;
  assert([0,1].includes(wide)&&Number.isInteger(top)&&top>=0&&top<8&&Number.isInteger(type)&&type>=0&&type<5,line);
  const id=[wide,top,type].join(':');assert(!done.has(id),line);done.add(id);
  const size=wide?108:94,source=0x603,target=0x703;
+ assert(['0','1'].includes(f),line);
  assert.equal(original.length,2*size);assert.equal(stored.length,2*(size+1));
  for(const mode of ['protected','long']){
   const c=makeGuest(mode);
@@ -35,6 +36,14 @@ for(const line of rows){
   const actual=Buffer.from(c.mem.subarray(target,target+size+1)),expected=Buffer.from(stored,'hex');
   // Ignore host-specific reserved words, but include all documented fields.
   if(wide)for(const o of [2,6,10,26]){actual.writeUInt16LE(0,o);expected.writeUInt16LE(0,o);}
+  // CPUID.7.0:EBX[13] deprecates FCS/FDS. The guest deliberately
+  // retains the old selector fields; compare the native zeroed host
+  // view only on those CPUs, and assert the actual guest round-trip.
+  if(f==='1')for(const o of wide?[16,24]:[8,12]){
+   assert.equal(expected.readUInt16LE(o),0,line);
+   assert.equal(actual.readUInt16LE(o),Buffer.from(original,'hex').readUInt16LE(o),line);
+   actual.writeUInt16LE(0,o);
+  }
   assert.deepEqual(actual,expected,mode+' '+line);
   assert.equal(c.fxLegacy.subarray(0,5).toString('hex'),reset,line);
   assert.equal(c.mxcsr,Buffer.from(mx,'hex').readUInt32LE(),line);

@@ -1,4 +1,5 @@
 const floatOp=require('./ssefloat');
+const packedInt=require('./sseint');
 const bits=BigInt.asUintN;
 const packed=new Set([0x6f,0x7f,0xef,0xdb,0xeb,0xfc,0xfd,0xfe,0xd4,0xf8,0xf9,0xfa,0xfb,0x74,0x75,0x76,0x64,0x65,0x66,0xdf,0xda,0xde,0xea,0xee]);
 const arithmetic=new Set([0x51,0x58,0x59,0x5c,0x5e]);
@@ -64,6 +65,7 @@ const interleaves={0x60:[8,0],0x61:[16,0],0x62:[32,0],0x6c:[64,0],
 const packs={0x63:[8,true],0x67:[8,false],0x6b:[16,true]};
 const dataPack=ext=>Object.hasOwn(interleaves,ext)||Object.hasOwn(packs,ext);
 function checkDataPackPrefixes(ext,override,rep,locked){
+ if(packedInt.has(ext)&&(rep||locked))throw Object.assign(Error('Invalid packed SSE2 integer prefix'),{guestSimd:6});
  if(dataPack(ext)&&(rep||locked||(!override&&(ext===0x6c||ext===0x6d))))
   throw Object.assign(Error('Invalid SSE2 pack/unpack prefix'),{guestSimd:6});
 }
@@ -89,7 +91,7 @@ function saturatingPack(a,b,width,signed){
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
  if(laneMove(ext)||floatInterleave(ext))return !rep;
- if(dataPack(ext))return override&&!rep;
+ if(dataPack(ext)||packedInt.has(ext))return override&&!rep;
  if(shuffle(ext))return ext===0xc6?!rep:rep?!override:override;
  if(gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override)||signMask(ext,rep,override))return true;
  if(widthConversion(ext))return !rep||!override;
@@ -115,7 +117,7 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  const align=unaligned?false:widthConversion(ext)?override:shuffle(ext)||packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
-  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
+  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||packedInt.has(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(store){
@@ -145,6 +147,7 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   writeInt(reg,raw);return;
  }
  const a=xmm[reg];
+ if(packedInt.has(ext)){xmm[reg]=packedInt.run(ext,a,b);return;}
  if(laneMove(ext)){
   // Legacy MOV[HL]PS register names encode opposite halves. The 66
   // MOV[HL]PD forms were required to address memory in checkOperand.

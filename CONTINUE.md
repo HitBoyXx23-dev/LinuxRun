@@ -621,3 +621,16 @@ Imported legacy pointers round-trip in the defined fields and are cleared
 by FNSAVE/FNINIT. Live FIP/FDP/FOP updates, conversion of legacy pointers
 to/from FXSAVE formats, real-mode environment layouts, and FNSTENV/FLDENV
 are not implemented. No CPU feature bits changed.
+
+## v0.35.83
+
+Adds PADDSB/W, PADDUSB/W, PSUBSB/W, PSUBUSB/W, PAVGB/W,
+PMULLW/PMULHW/PMULHUW, PMULUDQ, PMADDWD, PSADBW, limited to the
+legacy 66 prefixed XMM forms. Native integer intrinsics supply 4,160
+reference outputs across register, alias, m128, and REX XMM cases in
+real, protected and long execution. The native reference and ported
+fault tests verify signed saturation, PMADDWD wrapping and PSADBW
+zeroing. The previous legacy x87 oracle now respects the host CPUID
+flag for deprecated FCS/FDS selector fields: verify those fields are
+zero on such hosts and independently verify the legacy guest
+round-trips them. No change to guest CPUID or legacy-selector semantics.
