@@ -60,7 +60,22 @@ function sqrt(b,l,mx){
  if(value===2n*l.base){value>>=1n;exponent++;}
  return {raw:(BigInt(exponent+l.bias)<<l.M)|(value&(l.base-1n)),flags:b.flags|(inexact?precision:0)};
 }
+function minmax(lhs,rhs,width,maximum,mx){
+ const l=layout(width),a=unpack(lhs,l,mx),b=unpack(rhs,l,mx);
+ const zero=x=>!x.special&&x.n===0n;
+ const effective=(raw,x)=>zero(x)?(x.negative?l.sign:0n):raw;
+ const x=effective(lhs,a),y=effective(rhs,b);
+ // The second operand wins on unordered comparisons, even SNaN
+ // without quieting. MIN/MAX signal invalid for QNaN as well.
+ if(a.special==='nan'||b.special==='nan')return {raw:y,flags:invalid};
+ const flags=a.flags|b.flags;
+ if(x===y||(zero(a)&&zero(b)))return {raw:y,flags};
+ const sx=(x&l.sign)!==0n,sy=(y&l.sign)!==0n;
+ const less=sx!==sy?sx:sx?x>y:x<y;
+ return {raw:less!==maximum?x:y,flags};
+}
 function arithmetic(lhs,rhs,width,op,mx){
+ if(op===0x5d||op===0x5f)return minmax(lhs,rhs,width,op===0x5f,mx);
  const l=layout(width),a=unpack(lhs,l,mx),b=unpack(rhs,l,mx);
  if(op===0x51)return sqrt(b,l,mx);
  const flags=a.flags|b.flags,inf=BigInt(l.emax)<<l.M,neg=a.negative!==b.negative;

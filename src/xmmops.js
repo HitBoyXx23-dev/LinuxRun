@@ -2,7 +2,8 @@ const floatOp=require('./ssefloat');
 const packedInt=require('./sseint');
 const bits=BigInt.asUintN;
 const packed=new Set([0x6f,0x7f,0xef,0xdb,0xeb,0xfc,0xfd,0xfe,0xd4,0xf8,0xf9,0xfa,0xfb,0x74,0x75,0x76,0x64,0x65,0x66,0xdf,0xda,0xde,0xea,0xee]);
-const arithmetic=new Set([0x51,0x58,0x59,0x5c,0x5e]);
+const arithmetic=new Set([0x51,0x58,0x59,0x5c,0x5d,0x5e,0x5f]);
+const minmax=ext=>ext===0x5d||ext===0x5f;
 const base=new Set([0x10,0x11,0x28,0x29,0x54,0x55,0x56,0x57]);
 const toInteger=ext=>ext===0x2c||ext===0x2d;
 const comparison=ext=>ext===0x2e||ext===0x2f;
@@ -22,7 +23,7 @@ const laneMove=ext=>ext===0x12||ext===0x13||ext===0x16||ext===0x17;
 const laneStore=ext=>ext===0x13||ext===0x17;
 const floatInterleave=ext=>ext===0x14||ext===0x15;
 function checkLanePrefixes(ext,locked,rep=false){
- if((locked&&(laneMove(ext)||floatInterleave(ext)||nonTemporal(ext)||wordMove(ext)))||(rep&&(wordMove(ext)||ext===0xe7)))
+ if((locked&&(laneMove(ext)||floatInterleave(ext)||nonTemporal(ext)||wordMove(ext)||minmax(ext)))||(rep&&(wordMove(ext)||ext===0xe7)))
   throw Object.assign(Error('Invalid SIMD register or store prefix'),{guestSimd:6});
 }
 const isStore=(ext,rep,override)=>[0x11,0x29,0x7f].includes(ext)||
@@ -128,7 +129,7 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  const align=unaligned?false:widthConversion(ext)?override:shuffle(ext)||packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
-  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||packedInt.has(ext)||nonTemporal(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
+  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||packedInt.has(ext)||nonTemporal(ext)||minmax(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(wordMove(ext)){

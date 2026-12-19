@@ -1,6 +1,6 @@
 # LinuxRun
 
-LinuxRun is an experimental x86 emulator written in JavaScript. It does not
+LinuxRun v0.35.85 is an experimental x86 emulator written in JavaScript. It does not
 require a separate emulator.
 
 Install Node.js 22 or later. On Windows, drop an ISO onto `run.bat`, or run:
