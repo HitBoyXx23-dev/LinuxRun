@@ -215,3 +215,143 @@ Added SSE2 packed wrapping integer addition and subtraction (8/16/32/64-bit lane
 
 ## v0.35.43
 Added SSE2 PCMPEQB/W/D and PCMPGTB/W/D packed comparisons, with register and aligned memory operands. Two new regression groups passed. Full Linux boot, Windows execution and GitHub synchronization remain unverified or pending.
+
+## v0.35.44
+Additional SSE2 packed logical and min/max instructions. Experimental emulator, not a Linux-ready release.
+
+## v0.35.45
+Long-mode RDTSC now reads a deterministic guest instruction counter instead of the host wall clock. Added regression coverage. This is not a calibrated or full cross-mode TSC implementation. Linux ISO boot and installation remain unverified and unsupported.
+
+## Boot tracing (v0.35.46)
+`node src/main.js path/to/linux.iso --ram=512 --trace=10000 --steps=5000000` prints guest CPU state at each trace interval and on failure. `--trace` is optional; `--steps` limits guest instructions. The synthetic test suite does not prove Linux boot compatibility.
+
+### v0.35.47 boot catalog compatibility
+Hybrid EFI/BIOS El Torito catalogs now select a bootable x86 BIOS no-emulation entry, including section entries. EFI-only images remain unsupported. Run `node tests/test.js` to verify the synthetic BIOS and hybrid ISO cases. Real Linux boot is not yet verified.
+
+### v0.35.48 update
+ISO inspection exposes the El Torito `loadSegment`; the boot loader uses the selected entry's segment directly. The CLI reports the number of supported BIOS no-emulation boot entries. EFI-only boot is not supported. Run `node tests/test.js` for regression checks. Real Linux kernel boot is not yet verified.
+
+### v0.35.49 update
+
+Tracing no longer changes timer-driven guest wakeup: normal execution and `--trace=N` use the same HLT handling. Tested with the synthetic timer interrupt and ISO fixtures; a real Linux kernel boot and Windows execution remain unverified.
+
+### v0.35.50: actual Arch bootloader progress
+
+Booted the checksum- and signature-verified Arch Linux 2026.12.01 ISO far enough to print the ISOLINUX banner, read boot media, and execute protected-mode bootloader code. Both traced and untraced boots stop on the same unsupported protected-mode LTR (task register load). The Arch kernel, installer, and shell do not boot yet. See TEST-RESULTS.txt for reproduction and the last CPU state. The ISO is not bundled.
+
+### v0.35.51: deeper Arch loader execution
+
+The same verified Arch Linux 2026.12.01 ISO passes LTR, returns from protected mode for BIOS calls, and resumes protected-mode code. Callable BIOS entries cover the observed text display, disk reads, memory reporting and headless keyboard status. The latest repeatable stop is protected-mode opcode FE at CS:IP `0020:00102b18`; the Linux kernel, installer and shell still do not start. See TEST-RESULTS.txt.
+
+### v0.35.52: Syslinux module loading
+
+The verified December 2026 Arch ISO runs past the protected-mode byte instruction failures and loads Syslinux modules and its initial configuration from the unmodified ISO. Enhanced BIOS keyboard status reports an empty input queue and no active modifiers; it does not provide interactive input. See TEST-RESULTS.txt for the latest boot stop. The ISO is not bundled.
+
+### v0.35.53: PCI BIOS and text console
+
+Syslinux now gets through the PCI BIOS probe using the emulator's actual PCI model. The firmware also handles text-window scrolling and clear operations. See TEST-RESULTS.txt for the latest exact-ISO outcome. This is not the finished Arch release.
+
+For a serial boot menu, start LinuxRun with the ISO path and `--serial-input`. Press Enter once the menu appears; Ctrl+C stops the host terminal session. For example:
+
+```
+node src/main.js archlinux-2026.12.01-x86_64.iso --ram=512 --steps=250000000 --serial-input
+```
+
+This provides polling COM1 input, not a graphical console, keyboard controller, or UART interrupts. It does not establish a completed Arch boot.
+
+### v0.35.54: Linux setup runs and reports the next hardware gate
+
+The December 2026 Arch image loads its kernel and initramfs and now runs the real-mode setup's CPU check. With LinuxRun's current CPU feature reporting, the guest detects i486 rather than the x86-64 it requires. LinuxRun does not override that decision or claim a full Arch boot. See TEST-RESULTS.txt.
+
+### v0.35.55: boot CPU compatibility
+
+The real-mode Arch setup now sees the same long-mode capability as a running IA-32e program. It accepts the added MSR, PAE, CMPXCHG8B and CMOV support and reports the remaining FPU, FXSR, SSE and SSE2 compatibility gaps. The unmodified December ISO still does not reach a live shell; see TEST-RESULTS.txt.
+
+### v0.35.56: FX state across execution modes
+
+The December Arch ISO accepts the modeled FXSR capability. The guest still requires FPU, SSE, and SSE2; the new x87 and packed XMM paths are subsets and do not constitute a completed Linux boot. Run the tests in TEST-RESULTS.txt.
+
+### v0.35.57: x87 memory operations
+
+LinuxRun can now load and store tested x87 floating-point formats in guest memory, round stores according to the control word, and restart a tested faulting store without popping the value. The exact Arch ISO still requires more FPU, SSE and SSE2 support before booting Linux userspace.
+
+### v0.35.58: basic SSE floating-point arithmetic
+
+LinuxRun now runs tested packed and scalar binary32/binary64 add, subtract, multiply and divide operations in protected and 64-bit mode. The native comparison covered every rounding mode. This is still only a subset of x87/SSE/SSE2, not a finished Arch-compatible CPU.
+
+### v0.35.59: SSE special values and traps
+
+Tested SSE arithmetic now preserves the correct NaN payloads, infinity signs
+and MXCSR flags on the native comparison cases. The implemented instructions
+are also decoded in real mode. The exact Arch ISO still needs broader
+FPU/SSE/SSE2 support before it boots.
+
+### v0.35.60: SSE square root
+
+SQRTSS, SQRTSD, SQRTPS, and SQRTPD use exact integer rounding for binary32
+and binary64. Scalar operations preserve the destination's other lanes.
+Replay the optional native x86-64 verification with the commands at the
+top of `tests/sse-sqrt-diff.js`. This is not full FPU/SSE/SSE2 support.
+
+### v0.35.61: scalar SSE comparison
+
+COMISS, UCOMISS, COMISD, and UCOMISD now set the guest condition flags and
+report MXCSR exceptions. Tests cover signed zero, unordered NaNs, denormals,
+unaligned scalar memory, and preserving flags on an unmasked exception.
+The exact Arch ISO still needs a broader CPU implementation.
+
+### v0.35.62: scalar float-to-integer conversion
+
+LinuxRun now converts binary32 and binary64 to signed 32-bit or, in
+64-bit mode with REX.W, 64-bit integers. Both MXCSR-directed rounding and
+truncation are supported. The optional native differential checks can be
+reproduced using the commands in `tests/sse-convert-diff.js`.
+
+### v0.35.63: scalar signed integer-to-float conversion
+
+CVTSI2SS and CVTSI2SD convert register or memory inputs to binary32 and
+binary64, respecting MXCSR rounding without discarding the other XMM bits.
+32-bit inputs work in real, protected and long mode; REX.W selects 64-bit
+inputs in long mode. Reproduce the optional native check using the commands
+in `tests/sse-from-int-diff.js`.
+
+### v0.35.64: finite x87 arithmetic
+
+Added finite x87 subtraction and division, including reverse forms,
+integer memory operands, and register forms that pop the stack. The
+supported arithmetic now honors the x87 precision and rounding controls.
+The optional native tests can be reproduced using the commands in
+`tests/x87-binary-diff.js`.
+
+### v0.35.65: x87 special values
+
+x87 floating-point arithmetic now handles the tested infinities, signed
+zeros and NaN combinations when exceptions are masked. It preserves
+NaN payloads on the supported paths and reports masked invalid operation
+and division-by-zero status. This is not a complete x87 exception model.
+
+### v0.35.66: x87 integer stores
+
+FIST, FISTP and FISTTP now write supported signed 16-, 32- and 64-bit
+destinations. The integer conversion uses the control word or truncates
+as specified. The tested cross-page store fault does not write part of
+the integer or pop the source.
+
+### v0.35.67: x87 comparisons
+
+Added x87 ordered and unordered comparisons, FTST, integer memory
+comparison, and FNSTSW AX. The tested forms update the specified status
+word or CPU flags and pop the requested number of stack entries.
+
+### v0.35.68: deferred x87 exceptions
+
+Supported unmasked invalid and divide-by-zero operations can leave a
+pending x87 exception rather than committing their result. With CR0.NE
+enabled, FWAIT or the next waiting x87 instruction delivers #MF. FNSTSW
+can inspect the pending state and FNCLEX can clear it without waiting.
+
+### v0.35.69: x87 square roots and integral rounding
+
+FSQRT and FRNDINT now update ST(0), honor the x87 rounding control and
+set the tested exception/status bits. FSQRT also honors the three
+supported precision settings and preserves negative zero.

@@ -1,0 +1,75 @@
+name: Regression tests
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tests/test.js
+      - run: node --test tests/serial-terminal.js
+      - name: Compare SSE square roots with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/sse-sqrt-oracle.c -o "$RUNNER_TEMP/sse-sqrt-oracle"
+          "$RUNNER_TEMP/sse-sqrt-oracle" | node tests/sse-sqrt-diff.js
+      - name: Compare scalar SSE comparison flags with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -mno-red-zone -Wall -Wextra -Werror tests/sse-compare-oracle.c -o "$RUNNER_TEMP/sse-compare-oracle"
+          "$RUNNER_TEMP/sse-compare-oracle" | node tests/sse-compare-diff.js
+      - name: Compare SSE integer conversions with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/sse-convert-oracle.c -o "$RUNNER_TEMP/sse-convert-oracle"
+          "$RUNNER_TEMP/sse-convert-oracle" | node tests/sse-convert-diff.js
+      - name: Compare SSE signed integer-to-float conversions with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/sse-from-int-oracle.c -o "$RUNNER_TEMP/sse-from-int-oracle"
+          "$RUNNER_TEMP/sse-from-int-oracle" | node tests/sse-from-int-diff.js
+      - name: Compare finite x87 arithmetic with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-binary-oracle.c -o "$RUNNER_TEMP/x87-binary-oracle"
+          "$RUNNER_TEMP/x87-binary-oracle" | node tests/x87-binary-diff.js
+      - name: Compare x87 special values with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-special-oracle.c -o "$RUNNER_TEMP/x87-special-oracle"
+          "$RUNNER_TEMP/x87-special-oracle" | node tests/x87-special-diff.js
+      - name: Compare x87 integer stores with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-integer-oracle.c -o "$RUNNER_TEMP/x87-integer-oracle"
+          "$RUNNER_TEMP/x87-integer-oracle" | node tests/x87-integer-diff.js
+      - name: Compare x87 status and condition flags with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -mno-red-zone -Wall -Wextra -Werror tests/x87-compare-oracle.c -o "$RUNNER_TEMP/x87-compare-oracle"
+          "$RUNNER_TEMP/x87-compare-oracle" | node tests/x87-compare-diff.js
+      - name: Compare x87 deferred status with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-deferred-oracle.c -o "$RUNNER_TEMP/x87-deferred-oracle"
+          "$RUNNER_TEMP/x87-deferred-oracle" | node tests/x87-deferred-diff.js
+      - name: Compare x87 square roots and integer rounding with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-unary-oracle.c -o "$RUNNER_TEMP/x87-unary-oracle"
+          "$RUNNER_TEMP/x87-unary-oracle" | node tests/x87-unary-diff.js

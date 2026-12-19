@@ -18,7 +18,7 @@ module.exports=CPU=>{
   if(!(this.cr?.[0]&1)||!this.protectedCS?.wide||this.protectedCS.long)return step.call(this);
   const shadow=this.irqShadow;this.irqShadow=false;
   if(this.iff&&!shadow&&this.pic?.pending()){this.protectedInterrupt(this.pic.acknowledge());return;}
-  const op=this.linearRead(this.protectedCS.base+this.ip,1);
+  const op=this.linearRead(this.protectedCS.base+this.ip,1,true);
   if(op===0xfa||op===0xfb){this.ip++;this.iff=op===0xfb;this.irqShadow=this.iff;this.pit?.tick();return;}
   if(op===0xcf){const ss=this.protectedSegments?.ss,sp=this.wide[4];if(!ss?.wide||sp+11>ss.limit)throw Error('Invalid IRET stack');const ip=this.linearRead(ss.base+sp,4),sel=this.linearRead(ss.base+sp+4,4)&65535,flags=this.linearRead(ss.base+sp+8,4),d=this.descriptor(sel);if(!d.code||!d.wide||d.long||ip>d.limit||(sel&3))throw Error('Unsupported IRET target');this.ip=ip;this.cs=sel;this.protectedCS=d;this.wide[4]=sp+12;this.restoreIRQFlags(flags);this.pit?.tick();return;}
   return step.call(this);

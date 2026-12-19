@@ -1,4 +1,5 @@
 const fs=require('node:fs');
+const biosEntry=require('./biosentry');
 class CPU{
  constructor(fd=null,ramMiB=1){if(!Number.isInteger(ramMiB)||ramMiB<1||ramMiB>2048)throw Error("RAM must be 1–2048 MiB");this.fd=fd;this.mem=Buffer.alloc(ramMiB*1048576);this.cf=false;this.df=false;this.wide=new Uint32Array(8);this.r=new Proxy(new Uint16Array(8),{get:(t,k)=>typeof k==="string"&&/^[0-7]$/.test(k)?this.wide[k]&65535:Reflect.get(t,k,t),set:(t,k,v)=>{if(typeof k==="string"&&/^[0-7]$/.test(k)){this.wide[k]=(this.wide[k]&0xffff0000)|(v&65535);return true}return Reflect.set(t,k,v,t)}});this.r[4]=0x7c00;this.cs=0;this.ds=0;this.ss=0;this.es=0;this.ip=0x7c00;this.z=false;this.halted=false;}
  addr(s,o){return ((s<<4)+(o&65535))&0xfffff} byte(){const v=this.mem[this.addr(this.cs,this.ip)];this.ip=(this.ip+1)&65535;return v} word(){return this.byte()|(this.byte()<<8)} get8(i){return (this.r[i&3]>>(i>=4?8:0))&255} set8(i,v){let k=i&3,s=i>=4?8:0;this.r[k]=(this.r[k]&~(255<<s))|((v&255)<<s)} rel(v){this.ip=(this.ip+(v<128?v:v-256))&65535} push(v){this.r[4]-=2;this.mem.writeUInt16LE(v,this.addr(this.ss,this.r[4]))} pop(){let v=this.mem.readUInt16LE(this.addr(this.ss,this.r[4]));this.r[4]+=2;return v}
@@ -7,7 +8,28 @@ class CPU{
  run(limit=1000000){for(let i=0;i<limit;i++){if(this.halted){console.log('\nGuest halted.');return}this.step()}throw Error('Instruction budget exhausted')}
 }
 function read(fd,offset,size){let b=Buffer.alloc(size);if(fs.readSync(fd,b,0,size,offset)!==size)throw Error('Truncated ISO');return b}
-function boot(fd,ramMiB=1){let catalog;for(let l=16;l<256;l++){let b=read(fd,l*2048,2048);if(b.toString('ascii',1,6)!=='CD001')throw Error('Invalid ISO descriptor');if(b[0]===0&&b.toString('ascii',7,30).startsWith('EL TORITO SPECIFICATION')){catalog=b.readUInt32LE(71);break}if(b[0]===255)break}if(!catalog)throw Error('No El Torito boot catalog');let c=read(fd,catalog*2048,2048);let sum=0;for(let i=0;i<32;i+=2)sum=(sum+c.readUInt16LE(i))&65535;if(c[0]!==1||c[1]!==0||sum||c[30]!==85||c[31]!==170)throw Error('Unsupported or invalid x86 boot catalog');if(c[32]!==136||c[33]!==0)throw Error('Only bootable no-emulation BIOS entries supported');let seg=c.readUInt16LE(34)||0x7c0,count=c.readUInt16LE(38),lba=c.readUInt32LE(40);if(!count||seg*16+count*512>1048576)throw Error('Invalid boot image range');let cpu=new CPU(fd,ramMiB);read(fd,lba*2048,count*512).copy(cpu.mem,seg*16);cpu.cs=seg;cpu.ip=0;cpu.r[2]=0xe0;return cpu}
+function boot(fd,ramMiB=1){
+ // A hybrid ISO may list EFI (platform 0xef) before BIOS (platform 0x00).
+ // Only execute an explicitly bootable x86 BIOS no-emulation image.
+ const info=require('./iso').inspect(fd);
+ const entries=info.entries.filter(e=>e.platform===0&&e.bootable&&e.media===0);
+ if(!entries.length)throw Error('No bootable x86 BIOS no-emulation entry in El Torito catalog (EFI-only images are not supported)');
+ const e=entries[0];
+ if(!e.sectors||e.sectors>2048)throw Error('Invalid BIOS boot image sector count');
+ const offset=e.lba*2048,bytes=e.sectors*512;
+ if(!Number.isSafeInteger(offset)||offset<0||offset+bytes>info.size)throw Error('BIOS boot image extends beyond ISO');
+ // Use the load segment from the same catalog entry selected by inspect().
+ // Avoid a second, independently parsed catalog traversal.
+ const selected=e.loadSegment;
+ if(!Number.isInteger(selected)||selected<0||selected*16+bytes>1048576)
+  throw Error('Invalid BIOS boot load segment');
+ const cpu=new CPU(fd,ramMiB);
+ read(fd,offset,bytes).copy(cpu.mem,selected*16);
+ cpu.isoBootEntry=e;
+ biosEntry.install(cpu);
+ cpu.cs=selected;cpu.ip=0;cpu.r[2]=0xe0;
+ return cpu;
+}
 require("./extend")(CPU);
 require("./firmware")(CPU);
 require("./wide")(CPU);
@@ -18,6 +40,7 @@ require("./long")(CPU);
 require("./exec64")(CPU);
 require("./devices")(CPU);
 require("./realio")(CPU);
+require("./realcx8")(CPU);
 require("./timers")(CPU);
 require("./bootops")(CPU);
 require("./interrupts")(CPU);
@@ -32,4 +55,19 @@ require("./biosdisk")(CPU);
 require("./dma")(CPU);
 require("./exceptions")(CPU);
 require("./pagefault")(CPU);
+// Account for every guest instruction, regardless of CPU execution mode.
+// Count attempted instructions as well, including instructions that fault.
+const originalStep=CPU.prototype.step;
+CPU.prototype.step=function(){
+ this.tsc=(this.tsc??0n)+1n;
+ if(this.realModeJump){
+  const {base,limit}=this.realModeJump,ip=this.ip;
+  if(ip+4>limit||this.linearRead(base+ip,1)!==0xea)throw Error('Invalid real-mode far-jump trampoline');
+  const offset=this.linearRead(base+ip+1,2),segment=this.linearRead(base+ip+3,2);
+  this.cs=segment;this.ip=offset;this.protectedCS=null;this.protectedSegments=undefined;this.realModeJump=undefined;
+  return;
+ }
+ if(biosEntry.handle(this))return;
+ return originalStep.call(this);
+};
 module.exports={CPU,boot};

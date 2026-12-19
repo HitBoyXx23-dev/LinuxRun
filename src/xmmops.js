@@ -1,0 +1,94 @@
+const floatOp=require('./ssefloat');
+const bits=BigInt.asUintN;
+const packed=new Set([0x6f,0x7f,0xef,0xdb,0xeb,0xfc,0xfd,0xfe,0xd4,0xf8,0xf9,0xfa,0xfb,0x74,0x75,0x76,0x64,0x65,0x66,0xdf,0xda,0xde,0xea,0xee]);
+const arithmetic=new Set([0x51,0x58,0x59,0x5c,0x5e]);
+const base=new Set([0x10,0x11,0x28,0x29,0x54,0x55,0x56,0x57]);
+const toInteger=ext=>ext===0x2c||ext===0x2d;
+const comparison=ext=>ext===0x2e||ext===0x2f;
+function supported(ext,override,rep){
+ if(rep)return !override&&(ext===0x2a||toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11||(rep!==0xf2&&(ext===0x6f||ext===0x7f)));
+ return comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&packed.has(ext));
+}
+function size(ext,rep,override,intBits=32){
+ if(rep&&ext===0x2a)return intBits/8;
+ if(comparison(ext))return override?8:4;
+ return rep&&(toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11)?(rep===0xf2?8:4):16;
+}
+function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
+ if(cpu.cr?.[0]&4||!(cpu.cr?.[4]&512))throw Object.assign(Error('SSE unavailable'),{guestSimd:6});
+ if(cpu.cr?.[0]&8)throw Object.assign(Error('SSE device not available'),{guestSimd:7});
+ const xmm=cpu.xmm??=Array(16).fill(0n),store=[0x11,0x29,0x7f].includes(ext);
+ const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
+ const align=!(rep||ext===0x10||ext===0x11||comparison(ext));
+ if(mem&&align&&(BigInt(linear)&15n)){
+  if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
+  throw Error('Unaligned packed operand');
+ }
+ if(store){
+  if(!mem)xmm[rm]=scalar?(xmm[rm]&~low)|(xmm[reg]&low):xmm[reg];
+  else {
+   const physical=Array.from({length:bytes},(_,i)=>location(i,true));
+   physical.forEach((p,i)=>{cpu.mem[p]=Number((xmm[reg]>>BigInt(i*8))&255n);});
+  }
+  return;
+ }
+ let b=mem?0n:ext===0x2a?readInt(rm):xmm[rm];
+ if(mem)for(let i=0;i<bytes;i++)b|=BigInt(cpu.mem[location(i,false)])<<BigInt(i*8);
+ if(toInteger(ext)){
+  const mx=cpu.mxcsr??0x1f80;
+  const {raw,flags}=floatOp.toInteger(b&low,bytes*8,intBits,ext===0x2c,mx);
+  commitExceptions(cpu,mx,flags);
+  writeInt(reg,raw);return;
+ }
+ const a=xmm[reg];
+ if(ext===0x2a){
+  const mx=cpu.mxcsr??0x1f80,width=rep===0xf2?64:32;
+  const {raw,flags}=floatOp.fromInteger(b,intBits,width,mx);
+  commitExceptions(cpu,mx,flags);
+  xmm[reg]=(a&~((1n<<BigInt(width))-1n))|raw;return;
+ }
+ if(scalar&&ext===0x10){xmm[reg]=(mem?0n:a&~low)|(b&low);return;}
+ if(comparison(ext)){
+  const mx=cpu.mxcsr??0x1f80;
+  const {eflags,flags}=floatOp.compare(a&low,b&low,bytes*8,ext===0x2f,mx);
+  commitExceptions(cpu,mx,flags);
+  cpu.z=!!(eflags&64);cpu.pf=!!(eflags&4);cpu.cf=!!(eflags&1);
+  cpu.af=cpu.of=cpu.sf=false;return;
+ }
+ if(arithmetic.has(ext)){
+  const width=(override||rep===0xf2)?64:32,w=BigInt(width),mask=(1n<<w)-1n,mx=cpu.mxcsr??0x1f80;
+  let out=scalar?a&~mask:0n,flags=0;
+  for(let i=0n;i<(scalar?w:128n);i+=w){
+   const result=floatOp((a>>i)&mask,(b>>i)&mask,width,ext,mx);out|=result.raw<<i;flags|=result.flags;
+  }
+  commitExceptions(cpu,mx,flags);
+  xmm[reg]=out;return;
+ }
+ const dst=({0x6f:()=>b,0x10:()=>b,0x28:()=>b,0xef:()=>a^b,0x57:()=>a^b,0xdb:()=>a&b,0x54:()=>a&b,0xeb:()=>a|b,0x56:()=>a|b,0xdf:()=>~a&b,0x55:()=>~a&b})[ext];
+ if(dst){xmm[reg]=bits(128,dst());return;}
+ const width=({0xfc:8,0xfd:16,0xfe:32,0xd4:64,0xf8:8,0xf9:16,0xfa:32,0xfb:64,
+  0x74:8,0x75:16,0x76:32,0x64:8,0x65:16,0x66:32,0xda:8,0xde:8,0xea:16,0xee:16})[ext];
+ if(!width)throw Error('Unsupported packed XMM operation');
+ const w=BigInt(width),mask=(1n<<w)-1n;let out=0n;
+ for(let i=0n;i<128n;i+=w){
+  const x=(a>>i)&mask,y=(b>>i)&mask;
+  let r;
+  if(ext>=0x74&&ext<=0x76)r=x===y?mask:0n;
+  else if(ext>=0x64&&ext<=0x66)r=BigInt.asIntN(width,x)>BigInt.asIntN(width,y)?mask:0n;
+  else if([0xda,0xde,0xea,0xee].includes(ext)){
+   const [u,v]=width===16?[BigInt.asIntN(16,x),BigInt.asIntN(16,y)]:[x,y];
+   r=((ext===0xda||ext===0xea)?u<v:u>v)?x:y;
+  }else r=ext>=0xf8&&ext<=0xfb?x-y:x+y;
+  out|=(r&mask)<<i;
+ }
+ xmm[reg]=out;
+}
+function commitExceptions(cpu,mx,flags){
+ const unmasked=flags&~(mx>>>7)&63;
+ if(unmasked){
+  if(cpu.cr[4]&1024){cpu.mxcsr=mx|flags;throw Object.assign(Error('Unmasked SSE arithmetic exception'),{guestSimd:19});}
+  throw Object.assign(Error('OS has not enabled SIMD exception delivery'),{guestSimd:6});
+ }
+ cpu.mxcsr=mx|flags;
+}
+module.exports={supported,size,run};

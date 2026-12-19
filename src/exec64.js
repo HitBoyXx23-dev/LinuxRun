@@ -1,8 +1,16 @@
+const x87Bus=require('./x87bus');
+const x87Stack=require('./x87stack');
+const x87env=require('./x87env');
+const xmmOps=require('./xmmops');
+const fxState=require('./fxstate');
+const compare8=require('./cmpxchg8');
+const msrOp=require('./msrop');
+const {cpuid,rdtsc}=require('./cpuinfo');
 // Experimental ring-zero 64-bit instruction subset.
 module.exports=CPU=>{
 const old=CPU.prototype.step, u=v=>BigInt.asUintN(64,v);
 CPU.prototype.enter64=function(off,sel,d){this.reg64=Array.from({length:16},(_,i)=>BigInt(this.wide[i]||0));this.rip=BigInt(off);this.cs=sel;this.protectedCS=d;};
-CPU.prototype.step=function(){if(!this.protectedCS?.long)return old.call(this);if(!this.longActive())throw Error('Long mode inactive');const r=this.reg64;const fetch=()=>{const v=this.mem[this.translate64(this.rip)];this.rip=u(this.rip+1n);return v};const imm=n=>{let v=0n;for(let i=0;i<n;i++)v|=BigInt(fetch())<<BigInt(i*8);return v};const start=this.rip;let op=fetch(),rex=0,rep=false,override=false,segment=0,lock=false;while(op===0xf0||op===0xf3||op===0x66||op===0x64||op===0x65){if(op===0xf0)lock=true;else if(op===0xf3)rep=true;else if(op===0x66)override=true;else segment=op;op=fetch();if(this.rip-start>=15n)throw Error("Excessive prefixes")}if(op>=0x40&&op<=0x4f){rex=op;op=fetch()}if(lock&&(![0x0f,0x00,0x08,0x10,0x18,0x20,0x28,0x30,0x01,0x09,0x11,0x19,0x21,0x29,0x31,0x80,0x81,0x83,0x86,0x87,0xf7,0xff].includes(op)||rep||override))throw Error("Invalid LOCK prefix");if(require("./stringio")(this,op,override?2:4,rep,start,64))return;if(rep&&op!==0x0f)throw Error("Unsupported 64-bit prefix");if(override&&!(rex&8)&&!((op>=0xb8&&op<=0xbf)||(op<=0x3d&&(op&6)===4)||op===0xa9||op===0x98||op===0x99||op===0x0f||[0x89,0x8b,0xc7,0x01,0x03,0x29,0x2b,0x31,0x33,0x39,0x3b,0x85,0x81,0x83,0x09,0x0b,0x21,0x23,0x11,0x13,0x19,0x1b].includes(op)))throw Error("Unsupported 16-bit operand override");const bits=rex&8?64:override?16:32;const get=i=>BigInt.asUintN(bits,r[i]);const put=(i,v)=>{r[i]=bits===16?(r[i]&~65535n)|BigInt.asUintN(16,v):BigInt.asUintN(bits,v);if(i<8)this.wide[i]=Number(r[i]&0xffffffffn)};const stack=(pop,v)=>{const a=pop?r[4]:u(r[4]-8n);const addresses=Array.from({length:8},(_,i)=>this.translate64(u(a+BigInt(i)),!pop));if(pop){v=0n;addresses.forEach((p,i)=>v|=BigInt(this.mem[p])<<BigInt(i*8));}else addresses.forEach((p,i)=>this.mem[p]=Number((v>>BigInt(i*8))&255n));r[4]=pop?u(a+8n):a;return v};
+CPU.prototype.step=function(){if(!this.protectedCS?.long)return old.call(this);if(!this.longActive())throw Error('Long mode inactive');const r=this.reg64;const fetch=()=>{const v=this.mem[this.translate64(this.rip,false,true)];this.rip=u(this.rip+1n);return v};const imm=n=>{let v=0n;for(let i=0;i<n;i++)v|=BigInt(fetch())<<BigInt(i*8);return v};const start=this.rip;let op=fetch(),rex=0,rep=false,override=false,segment=0,lock=false;while(op===0xf0||op===0xf3||op===0xf2||op===0x66||op===0x64||op===0x65){if(op===0xf0)lock=true;else if(op===0xf3||op===0xf2)rep=op;else if(op===0x66)override=true;else segment=op;op=fetch();if(this.rip-start>=15n)throw Error("Excessive prefixes")}if(op>=0x40&&op<=0x4f){rex=op;op=fetch()}if(lock&&(![0x0f,0x00,0x08,0x10,0x18,0x20,0x28,0x30,0x01,0x09,0x11,0x19,0x21,0x29,0x31,0x80,0x81,0x83,0x86,0x87,0xf7,0xff].includes(op)||rep||override))throw Error("Invalid LOCK prefix");if(require("./stringio")(this,op,override?2:4,rep,start,64))return;if(rep&&op!==0x0f)throw Error("Unsupported 64-bit prefix");if(override&&!(rex&8)&&!((op>=0xb8&&op<=0xbf)||(op<=0x3d&&(op&6)===4)||op===0xa9||op===0x98||op===0x99||op===0x0f||[0x89,0x8b,0xc7,0x01,0x03,0x29,0x2b,0x31,0x33,0x39,0x3b,0x85,0x81,0x83,0x09,0x0b,0x21,0x23,0x11,0x13,0x19,0x1b].includes(op)))throw Error("Unsupported 16-bit operand override");const bits=rex&8?64:override?16:32;const get=i=>BigInt.asUintN(bits,r[i]);const put=(i,v)=>{r[i]=bits===16?(r[i]&~65535n)|BigInt.asUintN(16,v):BigInt.asUintN(bits,v);if(i<8)this.wide[i]=Number(r[i]&0xffffffffn)};const stack=(pop,v)=>{const a=pop?r[4]:u(r[4]-8n);const addresses=Array.from({length:8},(_,i)=>this.translate64(u(a+BigInt(i)),!pop));if(pop){v=0n;addresses.forEach((p,i)=>v|=BigInt(this.mem[p])<<BigInt(i*8));}else addresses.forEach((p,i)=>this.mem[p]=Number((v>>BigInt(i*8))&255n));r[4]=pop?u(a+8n):a;return v};
 if(require("./io")(this,op,4,fetch,()=>Number(r[0]&0xffffffffn),(v,w)=>{r[0]=w===4?BigInt(v):(r[0]&~(w===2?65535n:255n))|BigInt(v);this.wide[0]=Number(r[0]&0xffffffffn)},Number(r[2]&65535n)))return;
 if(op>=0xb8&&op<=0xbf){put((op&7)+(rex&1?8:0),imm(bits/8));return}if(op>=0x50&&op<=0x57){stack(false,r[(op&7)+(rex&1?8:0)]);return}if(op>=0x58&&op<=0x5f){r[(op&7)+(rex&1?8:0)]=stack(true);return}if(op===0xe8||op===0xe9||op===0xeb){const d=BigInt.asIntN(op===0xeb?8:32,imm(op===0xeb?1:4));if(op===0xe8)stack(false,this.rip);this.rip=u(this.rip+d);return}if(op===0xc3){this.rip=stack(true);return}if(op===0x9c){stack(false,BigInt(this.irqFlags()));return}if(op===0x9d){const flags=Number(stack(true)&0xffffffffn);const old=this.irqFlags();this.restoreIRQFlags((this.cs&3)?((flags&~0x200)|(old&0x200)):flags);return}if(op===0x68||op===0x6a){stack(false,u(BigInt.asIntN(op===0x68?32:8,imm(op===0x68?4:1))));return}if(op===0xc2){const adjust=imm(2);this.rip=stack(true);r[4]=u(r[4]+adjust);return}if(op===0x98){put(0,BigInt.asIntN(bits===64?32:bits===16?8:16,r[0]));return}if(op===0x99){put(2,BigInt.asIntN(bits,r[0])<0n?-1n:0n);return}const byteGet=(i)=>!rex&&i>=4&&i<8?(r[i-4]>>8n)&255n:r[i]&255n;const bytePut=(i,v)=>{const high=!rex&&i>=4&&i<8;if(high)i-=4;const shift=high?8n:0n;r[i]=(r[i]&~(255n<<shift))|((v&255n)<<shift);if(i<8)this.wide[i]=Number(r[i]&0xffffffffn)};if(op>=0xb0&&op<=0xb7){bytePut((op&7)+(rex&1?8:0),imm(1));return}if(op>=0x90&&op<=0x97){const i=(op&7)+(rex&1?8:0);if(i!==0){const v=get(i);put(i,get(0));put(0,v);}return;}if(op===0xf5){this.cf=!this.cf;return}if(op===0xf8||op===0xf9){this.cf=op===0xf9;return}if(op===0x9f){r[0]=(r[0]&~0xff00n)|(((this.sf?128n:0n)|(this.z?64n:0n)|(this.af?16n:0n)|(this.pf?4n:0n)|2n|(this.cf?1n:0n))<<8n);this.wide[0]=Number(r[0]&0xffffffffn);return}if(op===0x9e){const v=(r[0]>>8n)&255n;this.sf=!!(v&128n);this.z=!!(v&64n);this.af=!!(v&16n);this.pf=!!(v&4n);this.cf=!!(v&1n);return}if(op===0xf4){this.halted=true;return}
 // Accumulator immediate arithmetic, including sign-extended imm32 in REX.W.
@@ -16,7 +24,22 @@ if((op<=0x3d&&(op&6)===4)||op===0xa8||op===0xa9){
 }
 const condition=i=>[this.of,!this.of,this.cf,!this.cf,this.z,!this.z,this.cf||this.z,!this.cf&&!this.z,this.sf,!this.sf,this.pf,!this.pf,this.sf!==this.of,this.sf===this.of,this.z||this.sf!==this.of,!this.z&&this.sf===this.of][i];
 if(op>=0x70&&op<=0x7f){const d=BigInt.asIntN(8,imm(1));if(condition(op&15))this.rip=u(this.rip+d);return}
-let ext=0;if(op===0x0f){const q=fetch();if(rep&&(override||![0x6f,0x7f].includes(q)))throw Error("Unsupported 64-bit prefix");if(override&&!(rex&8)&&![0x6f,0x7f,0xef,0xdb,0xeb,0xfc,0xfd,0xfe,0xd4,0xf8,0xf9,0xfa,0xfb,0x74,0x75,0x76,0x64,0x65,0x66].includes(q))throw Error("Unsupported 16-bit extended opcode");if(lock&&![0xc1,0xb1,0xab,0xb3,0xbb,0xba].includes(q))throw Error("Invalid LOCK opcode");if((override||rep)&&[0x6f,0x7f,0xef,0xdb,0xeb,0xfc,0xfd,0xfe,0xd4,0xf8,0xf9,0xfa,0xfb,0x74,0x75,0x76,0x64,0x65,0x66].includes(q)){ext=q;op=0x8b;}else if(q===0xae&&!override&&!rep&&!lock){ext=q;op=0x8b;}else if(q>=0x90&&q<=0x9f){ext=q;op=0x88;}else if([0xb6,0xb7,0xbe,0xbf,0xaf,0xbc,0xbd,0xc1,0xb1,0xa3,0xab,0xb3,0xbb,0xba].includes(q)||q>=0x40&&q<=0x4f){ext=q;op=0x8b;}else {if(q>=0xc8&&q<=0xcf){const i=(q&7)+(rex&1?8:0);let x=get(i),v=0n;for(let j=0;j<bits/8;j++){v=(v<<8n)|(x&255n);x>>=8n;}put(i,v);return;}if(q===0x01){const m=fetch();if(m!==0xf8)throw Error("Unsupported long system group");if((this.cs&3)!==0)throw Error("SWAPGS requires ring zero");const gs=this.readMSR(0xc0000101),kernel=this.readMSR(0xc0000102);this.writeMSR(0xc0000101,kernel);this.writeMSR(0xc0000102,gs);return;}if(q===0x20||q===0x22){const m=fetch(),c=((m>>3)&7)+(rex&4?8:0),i=(m&7)+(rex&1?8:0);if(m<192||![0,2,3,4,8].includes(c))throw Error('Invalid long-mode control register operand');if(q===0x20){r[i]=c===2?(this.cr2Full??BigInt(this.cr[2])):c===8?BigInt(this.cr8||0):BigInt(this.cr[c]);if(i<8)this.wide[i]=Number(r[i]&0xffffffffn);return}const v=r[i];if(c===2){this.cr2Full=v;this.cr[2]=Number(v&0xffffffffn);return}if(c===8){if(v>15n)throw Error('Invalid CR8 value');this.cr8=Number(v);return}if(v>0xffffffffn)throw Error('Unsupported high control register bits');if(c===0&&((v&0x80000001n)!==0x80000001n))throw Error('Leaving long mode unsupported');if(c===4&&!(v&32n))throw Error('Long mode requires PAE');this.cr[c]=Number(v);return}if(q===0x31){const t=process.hrtime.bigint();put(0,t&0xffffffffn);put(2,(t>>32n)&0xffffffffn);return}if(q===0x32||q===0x30){const index=Number(r[1]&0xffffffffn);if(q===0x32){const v=this.readMSR(index);put(0,v&0xffffffffn);put(2,(v>>32n)&0xffffffffn)}else this.writeMSR(index,((r[2]&0xffffffffn)<<32n)|(r[0]&0xffffffffn));return}if(q===0xa2){const leaf=Number(r[0]&0xffffffffn);let a=0,b=0,c=0,d=0;if(leaf===0){a=1;b=0x756e694c;d=0x6e755278;c=0x20202020}else if(leaf===1){a=0x00000400}else if(leaf===0x80000000){a=0x80000001}else if(leaf===0x80000001){d=0x20000000}for(const [i,v] of [[0,a],[3,b],[1,c],[2,d]])put(i,BigInt(v));return}if(q>=0x80&&q<=0x8f){const d=BigInt.asIntN(32,imm(4));if(condition(q&15))this.rip=u(this.rip+d);return}throw Error('Unsupported 64-bit extended opcode '+q.toString(16))}}
+let x87Opcode=0;
+if(op===0x9b){const vector=x87env.waitVector(this);if(vector){this.rip=start;this.longInterrupt(vector);}return;}
+ if([0xd8,0xd9,0xda,0xdb,0xdc,0xdd,0xde,0xdf].includes(op)){
+ if(this.cr[0]&12){this.rip=start;this.longInterrupt(7);return;}
+ const rewind=this.rip,m=fetch();
+ if(!x87env.noWait(op,m)&&x87env.pending(this)){const vector=x87env.defer(this);this.rip=start;this.longInterrupt(vector);return;}
+ if(op===0xdb&&m===0xe2){x87env.clear(this);return;}
+ if(op===0xdb&&m===0xe3){x87env.reset(this);return;}
+ if(op===0xdf&&m===0xe0){r[0]=(r[0]&~65535n)|BigInt(x87env.word(this,false));this.wide[0]=Number(r[0]&0xffffffffn);return;}
+ if(m>=192){
+  if(x87Stack(this,op,m))return;
+  throw Error('Unsupported long x87 operation');
+ }
+ x87Opcode=op;op=0x8b;this.rip=rewind;
+}
+let ext=0;if(op===0x0f){const q=fetch(),xmm=xmmOps.supported(q,override,rep);if(rep&&!xmm)throw Error("Unsupported 64-bit prefix");if(override&&!(rex&8)&&!(q>=0x40&&q<=0x4f)&&!xmm)throw Error("Unsupported 16-bit extended opcode");if(lock&&![0xc7,0xc1,0xb1,0xab,0xb3,0xbb,0xba].includes(q))throw Error("Invalid LOCK opcode");if(xmm){ext=q;op=0x8b;}else if(q===0xae&&!override&&!rep&&!lock){ext=q;op=0x8b;}else if(q>=0x90&&q<=0x9f){ext=q;op=0x88;}else if([0xb6,0xb7,0xbe,0xbf,0xaf,0xbc,0xbd,0xc7,0xc1,0xb1,0xa3,0xab,0xb3,0xbb,0xba].includes(q)||q>=0x40&&q<=0x4f){ext=q;op=0x8b;}else {if(q>=0xc8&&q<=0xcf){const i=(q&7)+(rex&1?8:0);let x=get(i),v=0n;for(let j=0;j<bits/8;j++){v=(v<<8n)|(x&255n);x>>=8n;}put(i,v);return;}if(q===0x01){const m=fetch();if(m!==0xf8)throw Error("Unsupported long system group");if((this.cs&3)!==0)throw Error("SWAPGS requires ring zero");const gs=this.readMSR(0xc0000101),kernel=this.readMSR(0xc0000102);this.writeMSR(0xc0000101,kernel);this.writeMSR(0xc0000102,gs);return;}if(q===0x20||q===0x22){const m=fetch(),c=((m>>3)&7)+(rex&4?8:0),i=(m&7)+(rex&1?8:0);if(m<192||![0,2,3,4,8].includes(c))throw Error('Invalid long-mode control register operand');if(q===0x20){r[i]=c===2?(this.cr2Full??BigInt(this.cr[2])):c===8?BigInt(this.cr8||0):BigInt(this.cr[c]);if(i<8)this.wide[i]=Number(r[i]&0xffffffffn);return}const v=r[i];if(c===2){this.cr2Full=v;this.cr[2]=Number(v&0xffffffffn);return}if(c===8){if(v>15n)throw Error('Invalid CR8 value');this.cr8=Number(v);return}if(v>0xffffffffn)throw Error('Unsupported high control register bits');if(c===0&&((v&0x80000001n)!==0x80000001n))throw Error('Leaving long mode unsupported');if(c===4&&!(v&32n))throw Error('Long mode requires PAE');this.cr[c]=Number(v);return}if(q===0x31){if((this.cs&3)&&(this.cr[4]&4)){this.rip=start;this.longInterrupt(13,0);return;}const [a,d]=rdtsc(this);r[0]=BigInt(a);r[2]=BigInt(d);this.wide[0]=a;this.wide[2]=d;return}if(q===0x32||q===0x30){msrOp(this,q,start,64);return;}if(q===0xa2){const values=cpuid(Number(r[0]&0xffffffffn));for(let i=0;i<4;i++){r[i]=BigInt(values[i]);this.wide[i]=values[i];}return}if(q>=0x80&&q<=0x8f){const d=BigInt.asIntN(32,imm(4));if(condition(q&15))this.rip=u(this.rip+d);return}throw Error('Unsupported 64-bit extended opcode '+q.toString(16))}}
 if([0x00,0x02,0x08,0x0a,0x10,0x12,0x18,0x1a,0x20,0x22,0x28,0x2a,0x30,0x32,0x38,0x3a,0x80,0x84,0x86,0x87,0x88,0x8a,0xc6,0x89,0x8b,0x8d,0x01,0x03,0x29,0x2b,0x31,0x33,0x39,0x3b,0x85,0xc7,0x83,0x81,0x09,0x0b,0x21,0x23,0x11,0x13,0x19,0x1b,0xf7,0xc1,0xd1,0xd3,0xff,0x63].includes(op)){
 const m=fetch(),mode=m>>6,rm=m&7,a=rm+(rex&1?8:0),b=((m>>3)&7)+(rex&4?8:0);let base=0n,disp=0n,ripRelative=false;
 if(lock&&(mode===3||([0x80,0x81,0x83].includes(op)&&((m>>3)&7)===7)||(op===0xff&&((m>>3)&7)>1)||(op===0xf7&&![2,3].includes((m>>3)&7))||(ext===0xba&&((m>>3)&7)<5)))throw Error("Invalid LOCK operand");
@@ -24,42 +47,28 @@ if(mode!==3){if(rm===4){const sib=fetch(),idx=(sib>>3)&7,br=sib&7;if(idx!==4||(r
 let immediate;if(ext===0xba)immediate=imm(1);if(op===0xc6||op===0x80)immediate=imm(1);if(op===0xc1)immediate=imm(1);if(op===0xf7&&((m>>3)&7)===0)immediate=BigInt.asIntN(32,imm(4));if(op===0xc7||op===0x83||op===0x81)immediate=BigInt.asIntN(op===0x83?8:bits===16?16:32,imm(op===0x83?1:bits===16?2:4));const effective=u(base+disp+(ripRelative?this.rip:0n));const address=u(effective+(segment&&op!==0x8d?this.readMSR(segment===0x64?0xc0000100:0xc0000101):0n));
 const read=()=>{if(mode===3)return get(a);let v=0n;for(let i=0;i<bits/8;i++)v|=BigInt(this.mem[this.translate64(u(address+BigInt(i)))])<<BigInt(i*8);return v};
 const write=v=>{if(mode===3)return put(a,v);const ps=Array.from({length:bits/8},(_,i)=>this.translate64(u(address+BigInt(i)),true));ps.forEach((p,i)=>this.mem[p]=Number((v>>BigInt(i*8))&255n));};
+if(x87Opcode){
+ const bus=x87Bus(this,(i,w)=>this.translate64(u(address+BigInt(i)),w));
+ if(x87Stack(this,x87Opcode,m,bus))return;
+ if((x87Opcode===0xd9||x87Opcode===0xdd)&&((m>>>3)&7)===7){bus.store(2,BigInt(x87env.word(this,x87Opcode===0xd9)));return;}
+ throw Error('Unsupported long x87 operation');
+}
+if(ext===0xc7){
+ if(mode===3||((m>>>3)&7)!==1||(rex&8))throw Error('Invalid or unsupported CMPXCHG8B/16B operand');
+ compare8(this,Array.from({length:8},(_,i)=>this.translate64(u(address+BigInt(i)),true)),true);
+ return;
+}
 if(ext===0xae){
  const sub=(m>>3)&7;
  if(mode===3||![0,1,2,3].includes(sub))throw Error('Unsupported 0F AE operand');
- if(this.cr[0]&12 || !(this.cr[4]&512))throw Error('SSE unavailable');
- if(sub<2){
-  if(address&15n)throw Error('Unaligned FX state');
-  const ps=Array.from({length:416},(_,i)=>this.translate64(u(address+BigInt(i)),sub===0));
-  if(sub===0){
-   const image=Buffer.from(this.fxLegacy??Buffer.alloc(160));
-   if(!this.fxLegacy)image.writeUInt16LE(0x037f,0);
-   image.writeUInt32LE(this.mxcsr??0x1f80,24);image.writeUInt32LE(0xffff,28);
-   const xmm=this.xmm??=Array(16).fill(0n);
-   ps.forEach((p,i)=>this.mem[p]=i<160?image[i]:Number((xmm[(i-160)>>4]>>BigInt(((i-160)&15)*8))&255n));
-  }else{
-   const image=Buffer.from(ps.map(p=>this.mem[p]));const mx=image.readUInt32LE(24);
-   if(mx>0xffff)throw Error('Invalid MXCSR reserved bits');
-   const xmm=Array.from({length:16},(_,i)=>image.readBigUInt64LE(160+i*16)|(image.readBigUInt64LE(168+i*16)<<64n));
-   this.fxLegacy=Buffer.from(image.subarray(0,160));this.mxcsr=mx;this.xmm=xmm;
-  }return;
- }
- const ps=Array.from({length:4},(_,i)=>this.translate64(u(address+BigInt(i)),sub===3));
- if(sub===2){let v=0;ps.forEach((p,i)=>v+=this.mem[p]*2**(8*i));if(v>0xffff)throw Error('Invalid MXCSR reserved bits');this.mxcsr=v;}
- else {const v=this.mxcsr??0x1f80;ps.forEach((p,i)=>this.mem[p]=(v>>>(8*i))&255);}
+ if((this.cr[0]&12)||(sub>=2&&!(this.cr[4]&512)))throw Error('SSE unavailable');
+ if(sub<2&&(address&15n))throw Error('Unaligned FX state');
+ fxState(this,sub,16,(i,write)=>this.translate64(u(address+BigInt(i)),write));
  return;
 }
-if((override||rep)&&[0x6f,0x7f,0xef,0xdb,0xeb,0xfc,0xfd,0xfe,0xd4,0xf8,0xf9,0xfa,0xfb,0x74,0x75,0x76,0x64,0x65,0x66].includes(ext)){
- if(this.cr[0]&12 || !(this.cr[4]&512))throw Error('SSE unavailable');
- const xmm=this.xmm??=Array(16).fill(0n);
- if(!rep&&mode!==3&&(ext===0x6f||ext===0x7f)&&(address&15n))throw Error('Unaligned MOVDQA');
- if(ext===0x7f){if(mode===3)xmm[a]=xmm[b];else {const ps=Array.from({length:16},(_,i)=>this.translate64(u(address+BigInt(i)),true));ps.forEach((p,i)=>this.mem[p]=Number((xmm[b]>>BigInt(i*8))&255n));}return;}
- let v=0n;if(mode===3)v=xmm[a];else for(let i=0;i<16;i++)v|=BigInt(this.mem[this.translate64(u(address+BigInt(i)))])<<BigInt(i*8);
- const compareBits=({0x74:8,0x75:16,0x76:32,0x64:8,0x65:16,0x66:32})[ext];
- if(compareBits){if(mode!==3&&(address&15n))throw Error('Unaligned packed comparison');const w=BigInt(compareBits),mask=(1n<<w)-1n;let result=0n;for(let i=0n;i<128n;i+=w){const lhs=(xmm[b]>>i)&mask,rhs=(v>>i)&mask;const match=ext>=0x74?lhs===rhs:BigInt.asIntN(compareBits,lhs)>BigInt.asIntN(compareBits,rhs);if(match)result|=mask<<i;}xmm[b]=result;return;}
- const laneBits=({0xfc:8,0xfd:16,0xfe:32,0xd4:64,0xf8:8,0xf9:16,0xfa:32,0xfb:64})[ext];
- if(laneBits){if(mode!==3&&(address&15n))throw Error('Unaligned packed arithmetic');const w=BigInt(laneBits),mask=(1n<<w)-1n;let result=0n;for(let i=0n;i<128n;i+=w){const lhs=(xmm[b]>>i)&mask,rhs=(v>>i)&mask;result|=((ext>=0xf8&&ext<=0xfb?lhs-rhs:lhs+rhs)&mask)<<i;}xmm[b]=result;return;}
- xmm[b]=ext===0x6f?v:ext===0xef?xmm[b]^v:ext===0xdb?xmm[b]&v:xmm[b]|v;return;
+if(xmmOps.supported(ext,override,rep)){
+ xmmOps.run(this,{ext,override,rep,reg:b,rm:a,mem:mode!==3,linear:address,intBits:bits,readInt:get,writeInt:put,
+  location:(i,write)=>this.translate64(u(address+BigInt(i)),write)});return;
 }
 if([0xa3,0xab,0xb3,0xbb,0xba].includes(ext)){
  const g=ext===0xba?(m>>3)&7:({0xa3:4,0xab:5,0xb3:6,0xbb:7})[ext];if(g<4)throw Error('Invalid bit test group');
