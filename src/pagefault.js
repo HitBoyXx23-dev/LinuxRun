@@ -8,8 +8,8 @@ module.exports=CPU=>{
    if(e.guestSimd!==undefined){
     this.ip=ip;this.rip=rip;this.irqShadow=false;
     if(!(this.cr?.[0]&1))this.realInterrupt(e.guestSimd);
-    else if(this.protectedCS?.long)this.longInterrupt(e.guestSimd);
-    else this.protectedInterrupt(e.guestSimd);
+    else if(this.protectedCS?.long)this.longInterrupt(e.guestSimd,e.errorCode);
+    else this.protectedInterrupt(e.guestSimd,e.errorCode);
     return;
    }
    if(!e.guestPageFault||!(this.cr?.[0]&1)||!this.protectedCS)throw e;

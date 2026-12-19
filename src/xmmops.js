@@ -6,7 +6,9 @@ const base=new Set([0x10,0x11,0x28,0x29,0x54,0x55,0x56,0x57]);
 const toInteger=ext=>ext===0x2c||ext===0x2d;
 const comparison=ext=>ext===0x2e||ext===0x2f;
 const maskComparison=ext=>ext===0xc2;
+const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(packedConversion(ext))return !rep||(!override&&rep===0xf3);
  if(rep)return !override&&(ext===0x2a||toInteger(ext)||maskComparison(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11||(rep!==0xf2&&(ext===0x6f||ext===0x7f)));
  return maskComparison(ext)||comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&packed.has(ext));
 }
@@ -20,9 +22,10 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  if(cpu.cr?.[0]&8)throw Object.assign(Error('SSE device not available'),{guestSimd:7});
  const xmm=cpu.xmm??=Array(16).fill(0n),store=[0x11,0x29,0x7f].includes(ext);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
- const align=!(rep||ext===0x10||ext===0x11||comparison(ext));
+ const align=packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
+  if(packedConversion(ext))throw Object.assign(Error('Unaligned packed conversion operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(store){
@@ -42,6 +45,20 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   writeInt(reg,raw);return;
  }
  const a=xmm[reg];
+ if(packedConversion(ext)){
+  const mx=cpu.mxcsr??0x1f80,mask=0xffffffffn;
+  let out=0n,flags=0;
+  for(let i=0n;i<128n;i+=32n){
+   const lane=(b>>i)&mask;
+   const result=(rep||override)?floatOp.toInteger(lane,32,32,rep===0xf3,mx):floatOp.fromInteger(lane,32,32,mx);
+   out|=result.raw<<i;flags|=result.flags;
+  }
+  // An unmasked invalid operation prevents the precision stage of this
+  // packed conversion, even when the inexact value is in another lane.
+  if((flags&1)&&!(mx&0x80))flags&=~32;
+  commitExceptions(cpu,mx,flags);
+  xmm[reg]=out;return;
+ }
  if(ext===0x2a){
   const mx=cpu.mxcsr??0x1f80,width=rep===0xf2?64:32;
   const {raw,flags}=floatOp.fromInteger(b,intBits,width,mx);

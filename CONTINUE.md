@@ -471,3 +471,17 @@ lanes, suppression of the destination on a fault, and retry with masks set.
 Keep CPUID advertising conservative. Next gaps include packed float conversions,
 remaining SSE/SSE2 operations, and full x87 exception behavior. The original Arch
 image still needs a successful boot to shell before this is a release candidate.
+
+## v0.35.71
+
+The ordinary emulator now supports all three canonical 0F 5B legacy forms.
+CVTDQ2PS shares the exact signed conversion helper with the scalar path.
+CVTPS2DQ and CVTTPS2DQ use the exact float-to-signed helper per lane with
+a vector commit only after exception checks. Native Linux tests read the
+MXCSR and destination saved in the actual exception frame. Unaligned
+packed memory delivers a restartable vector 13 with error code zero.
+
+Full x87/SSE coverage and a successful official Arch live boot remain release
+requirements. Keep CPUID conservative; do not bypass the Arch feature check.
+Next steps include the width-changing packed/scalar float conversions
+(0F 5A), outstanding SSE/SSE2 vector operations, and x87 exception semantics.

@@ -1,23 +1,23 @@
-LinuxRun 0.35.70 preview. Linux x86-64, Node.js 24.24.0.
-- Guest CPU/device coverage: node tests/test.js (282 passing).
+LinuxRun 0.35.71 preview. Linux x86-64, Node.js 24.24.0.
+- CPU/device suite: node tests/test.js (286 passing).
 - Serial terminal regression: node --test tests/serial-terminal.js (1 passing).
-- All native SSE and x87 workflows passed on Linux; 32,544 new actual x86-64
-  comparisons cover four legacy 0F C2 variants, predicate bits, upper lanes and MXCSR.
-- Decoder tests cover scalar memory width, packed masked/unmasked invalid and
-  denormal status, and RIP-relative addressing from after the complete instruction.
+- All native SSE/x87 test steps passed on Linux.
+- New 7,680 SSE2 packed integer conversion result and MXCSR comparisons;
+  an additional eight Linux x86-64 fault frames matched destination and MXCSR.
+- End-to-end decoder coverage: real, protected and long modes, all four lanes,
+  unmasked invalid vs precision, alignment #GP and RIP-relative memory.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468
-Matches previously signature-verified ISO. Uses LinuxRun alone, not an external emulator.
+Matches previously signature-verified ISO. Uses LinuxRun alone.
 FPU/SSE/SSE2 CPUID bits are intentionally not advertised while incomplete.
 No Arch shell, installation, reboot or Windows host Arch run was verified.
 
 Reproduce with Node 22+:
 node src/main.js archlinux-2026.12.01-x86_64.iso --ram=512 --steps=250000000 --serial-input
-Press Enter at the menu. Zero host exit after guest HLT is not a successful boot.
+Press Enter at the menu. A zero host exit after guest HLT is not a successful boot.
 
 Fresh exact-ISO CLI evidence:
-LinuxRun custom emulator v0.35.70
 Loading /arch/boot/x86_64/vmlinuz-linux... ok
 Loading /arch/boot/x86_64/initramfs-linux.img...ok
 This kernel requires the following features not present on the CPU:

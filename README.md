@@ -367,3 +367,12 @@ vector when an unmasked SIMD exception occurs. AVX forms are not provided.
 Native x86-64 cross-check: 32,544 mask and MXCSR cases. This is progress
 toward the instruction set Arch requires, not an Arch boot-ready claim.
 See the [Intel instruction reference](https://intel.github.io/SDM/category/fp-comparison.html).
+
+### v0.35.71: packed SSE2 integer conversions
+
+Adds the four-lane legacy CVTDQ2PS, CVTPS2DQ and CVTTPS2DQ instructions.
+The two rounded forms use MXCSR rounding; the truncating form does not.
+An unmasked exception does not write a partial vector. If an invalid input
+traps, it suppresses newly computed precision status while preserving any
+already-sticky flags. Legacy packed memory operands must be 16-byte aligned.
+See [Intel’s integer conversion reference](https://intel.github.io/SDM/category/integer-conversion.html).

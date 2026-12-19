@@ -1709,3 +1709,50 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  assert.equal(x64.mxcsr,0x1f80);
  console.log('Long CMPSD unordered quiet NaN and upper-lane preservation passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([0x10,0,0,0,512]);c.mxcsr=0x1f80;
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0xdeadbeefn;
+ [0,0x01000001,0xfeffffff,0x80000000].forEach((v,i)=>c.mem.writeUInt32LE(v,0xfff0+4*i));
+ c.mem.set([0x0f,0x5b,0x06,0xf0,0xff],0x7c00);
+ c.z=c.cf=true;c.step();
+ assert.equal(c.xmm[0],0xcf000000cb8000004b80000000000000n);
+ assert.equal(c.mxcsr&63,32);assert(c.cf&&c.z);assert.equal(c.ip,0x7c05);
+ console.log('Real CVTDQ2PS reads four signed lanes through segment end and raises precision passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x11,0,0,0,1536]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ const dst=0x13579bdfaabbccddabcd0123deadbeefn;
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0x3f8000003fc000007fc01234n;c.xmm[1]=dst;
+ c.mem.set([0x66,0x0f,0x5b,0xc8],0x7c00);c.cf=c.of=true;
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ for(const [mx,flags] of [[0x1f00,1],[0x0f80,33],[0x0f00,1],[0x1f20,33]]){
+  c.mxcsr=mx;c.step();assert.deepEqual(fault,[19,undefined,0x7c00]);
+  assert.equal(c.mxcsr&63,flags);assert.equal(c.xmm[1],dst);assert(c.cf&&c.of);
+ }
+ c.mxcsr=0x1f80;c.step();assert.equal(c.xmm[1],0x000000010000000280000000n);
+ assert.equal(c.mxcsr&63,33);
+ console.log('Protected CVTPS2DQ prioritizes invalid, preserves existing sticky flags and retries atomically passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x11,0,0,0,1536]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.xmm=Array(16).fill(0n);c.xmm[1]=0x12345678n;c.mxcsr=0x1f80;
+ c.mem.set([0xf3,0x0f,0x5b,0x0d,0x01,0x06,0x00,0x00],0x7c00);
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();assert.deepEqual(fault,[13,0,0x7c00]);assert.equal(c.xmm[1],0x12345678n);
+ assert.equal(c.mxcsr,0x1f80);
+ const xmm=require('../src/xmmops');
+ assert.equal(xmm.supported(0x5b,false,0xf2),false);
+ assert.equal(xmm.size(0x5b,0xf3,false),16);
+ console.log('Protected CVTTPS2DQ treats F3 as packed and delivers #GP on misalignment passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x5f80;
+ x64.xmm[9]=0x80000001n;
+ [0x3fc00000,0xbfc00000,0x4f000000,0xcf000000].forEach((v,i)=>x64.mem.writeUInt32LE(v,0xae00+4*i));
+ x64.mem.set([0xf3,0x44,0x0f,0x5b,0x0d,0xf7,0,0,0],0xad00);
+ x64.step();assert.equal(x64.rip,0xad09n);assert.equal(x64.mxcsr&63,33);
+ assert.equal(x64.xmm[9],0x8000000080000000ffffffff00000001n);
+ console.log('Long CVTTPS2DQ truncates all four lanes independent of RC with REX and RIP-relative memory passed');
+}

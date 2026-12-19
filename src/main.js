@@ -2,7 +2,7 @@ const fs=require('node:fs'),os=require('node:os'),readline=require('node:readlin
 const {boot}=require('./pc');
 const {formatState,runTraced}=require('./trace');
 (async()=>{
- console.log('LinuxRun custom emulator v0.35.70');
+ console.log('LinuxRun custom emulator v0.35.71');
  console.log('Host:',os.cpus()[0].model,os.cpus().length+' logical CPUs',Math.round(os.totalmem()/2**30)+' GiB RAM');
  let p=process.argv.slice(2).find(x=>!x.startsWith('--'));
  if(!p){const r=readline.createInterface({input:process.stdin,output:process.stdout});p=await r.question('ISO path: ');r.close();}
