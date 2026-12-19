@@ -46,7 +46,7 @@ module.exports=CPU=>{
  };
  // The non-paged address is already the physical address. Keep the
  // byte-wise, translate-before-write path for paging and boundary wrapping.
- CPU.prototype.linearRead=function(a,n,execute=false){
+ CPU.prototype.linearRead=function(a,n,execute=false,user){
   if(!(this.cr?.[0]&0x80000000)){
    const p=a>>>0;
    if(p+n<=this.mem.length){
@@ -55,10 +55,10 @@ module.exports=CPU=>{
     if(n===4)return this.mem.readUInt32LE(p);
    }
   }
-  let v=0;for(let i=0;i<n;i++){const p=this.translate(a+i,false,execute);if(p>=this.mem.length)throw Error('Read outside RAM');v|=this.mem[p]<<(8*i);}
+  let v=0;for(let i=0;i<n;i++){const p=this.translate(a+i,false,execute,user);if(p>=this.mem.length)throw Error('Read outside RAM');v|=this.mem[p]<<(8*i);}
   return v>>>0;
  };
- CPU.prototype.linearWrite=function(a,n,v){
+ CPU.prototype.linearWrite=function(a,n,v,user){
   if(!(this.cr?.[0]&0x80000000)){
    const p=a>>>0;
    if(p+n<=this.mem.length){
@@ -67,7 +67,7 @@ module.exports=CPU=>{
     if(n===4){this.mem.writeUInt32LE(v>>>0,p);return;}
    }
   }
-  const ps=Array.from({length:n},(_,i)=>this.translate(a+i,true));
+  const ps=Array.from({length:n},(_,i)=>this.translate(a+i,true,false,user));
   if(ps.some(p=>p>=this.mem.length))throw Error('Write outside RAM');
   ps.forEach((p,i)=>this.mem[p]=(v>>>(8*i))&255);
  };

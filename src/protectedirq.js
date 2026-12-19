@@ -4,7 +4,7 @@ module.exports=CPU=>{
  CPU.prototype.protectedInterrupt=function(vector,errorCode){
   const t=this.idtr, off=vector*8;
   if(!t||off+7>t.limit)throw Error('IDT bounds');
-  const a=t.base+off, lo=this.linearRead(a,4), hi=this.linearRead(a+4,4), attr=(hi>>>8)&255;
+  const a=t.base+off, lo=this.linearRead(a,4,false,false), hi=this.linearRead(a+4,4,false,false), attr=(hi>>>8)&255;
   if(!(attr&128)||![14,15].includes(attr&31))throw Error('Unsupported IDT gate');
   const sel=lo>>>16,d=this.descriptor(sel),ip=((hi&0xffff0000)|(lo&65535))>>>0;
   if(!d.code||!d.wide||d.long||ip>d.limit||(sel&3))throw Error('Unsupported interrupt target');

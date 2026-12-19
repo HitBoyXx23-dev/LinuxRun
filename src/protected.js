@@ -13,7 +13,7 @@ const {rdtsc}=require('./cpuinfo');
 // Initial ring-zero protected-mode interpreter, flat or based segments, no paging.
 module.exports=CPU=>{
 const old=CPU.prototype.step,stringIO=require('./stringio'),portIO=require('./io');
-CPU.prototype.descriptor=function(sel){const t=this.gdtr,off=sel&0xfff8;if(!t||sel&4||!off||off+7>t.limit||false)throw Error('Invalid GDT selector');const a=0,b=Buffer.alloc(8);for(let i=0;i<8;i++)b[i]=this.linearRead(t.base+off+i,1);const access=b[a+5],flags=b[a+6];if(!(access&128)||!(access&16)||(access&96))throw Error('Unsupported segment access');let limit=b.readUInt16LE(a)|((flags&15)<<16);if(flags&128)limit=limit*4096+4095;return {base:(b.readUInt16LE(a+2)|(b[a+4]<<16)|(b[a+7]<<24))>>>0,limit,wide:!!(flags&64),long:!!(flags&32),code:!!(access&8),writable:!!(access&2),expandDown:!(access&8)&&!!(access&4)};};
+CPU.prototype.descriptor=function(sel){const t=this.gdtr,off=sel&0xfff8;if(!t||sel&4||!off||off+7>t.limit||false)throw Error('Invalid GDT selector');const a=0,b=Buffer.alloc(8);for(let i=0;i<8;i++)b[i]=this.linearRead(t.base+off+i,1,false,false);const access=b[a+5],flags=b[a+6];if(!(access&128)||!(access&16)||(access&96))throw Error('Unsupported segment access');let limit=b.readUInt16LE(a)|((flags&15)<<16);if(flags&128)limit=limit*4096+4095;return {base:(b.readUInt16LE(a+2)|(b[a+4]<<16)|(b[a+7]<<24))>>>0,limit,wide:!!(flags&64),long:!!(flags&32),code:!!(access&8),writable:!!(access&2),expandDown:!(access&8)&&!!(access&4)};};
 CPU.prototype.step=function(){if(!(this.cr?.[0]&1))return old.call(this);const fetch=()=>{const s=this.protectedCS;const a=s?s.base+this.ip:(this.cs<<4)+this.ip;if((s&&this.ip>s.limit))throw Error('Code segment bounds');this.ip=(this.ip+1)>>>0;return this.linearRead(a,1,true)};const imm=n=>{let v=0;for(let i=0;i<n;i++)v|=fetch()<<(i*8);return v>>>0};const start=this.ip;let n=this.protectedCS?.wide?4:2;let op=fetch(),rep=false,override=false,addrOverride=false,segOverride=null,locked=false;const prefixes={38:"es",46:"cs",54:"ss",62:"ds",100:"fs",101:"gs"};let prefixCount=0;while(op===0xf0||op===0x66||op===0x67||op===0xf3||op===0xf2||prefixes[op]){if(++prefixCount>=15)throw Error("Too many prefixes");if(op===0xf0)locked=true;else if(op===0x66)override=true;else if(op===0x67)addrOverride=true;else if(op===0xf3||op===0xf2)rep=op;else segOverride=prefixes[op];op=fetch()}const addrWide=!!this.protectedCS?.wide!==addrOverride;if(override)n=6-n;if(locked&&(op!==0x0f||rep))throw Error('Unsupported protected LOCK operation');if(stringIO(this,op,n,rep,start,32,addrWide?32:16,segOverride||"ds"))return;if(op===0xea){const off=imm(n),sel=imm(2),d=this.descriptor(sel);if(d.long){if(!this.longActive()||d.wide||!d.code)throw Error('Invalid long code segment');this.enter64(off,sel,d);return;}if(!d.code||off>d.limit)throw Error('Invalid code segment');this.cs=sel;this.protectedCS=d;this.ip=off;return}if(!this.protectedCS)throw Error('Protected mode requires far jump');const reg=(i)=>n===4?this.wide[i]:this.r[i];const put=(i,v)=>{if(n===4)this.wide[i]=v;else this.r[i]=v};
 const address=(seg,off,size,write=false)=>{const d=seg==='cs'?this.protectedCS:this.protectedSegments?.[seg];if(!d||(d.code&&(write||!d.writable))||d.expandDown||(write&&!d.writable)||off+size-1>d.limit)throw Error('Invalid protected '+seg+' access');return d.base+off};
 // 32-bit ModR/M and SIB effective addresses (default address size only).
@@ -99,14 +99,14 @@ if(ext===0xae){
  if(!table||!offset||(value&4)||offset+7>table.limit)throw Error('Invalid TSS selector');
  const addr=table.base+offset;
  const bytes=Buffer.alloc(8);
- for(let i=0;i<8;i++)bytes[i]=this.linearRead(addr+i,1);
+ for(let i=0;i<8;i++)bytes[i]=this.linearRead(addr+i,1,false,false);
  const access=bytes[5];
  if((access&0x1f)!==9||!(access&0x80))throw Error('TSS descriptor must be present and available (32-bit)');
  const base=(bytes.readUInt16LE(2)|(bytes[4]<<16)|(bytes[7]<<24))>>>0;
  let limit=bytes.readUInt16LE(0)|((bytes[6]&15)<<16);
  if(bytes[6]&0x80)limit=limit*4096+4095;
  // Software task switching is not implemented. Retain TR's visible and hidden state.
- this.linearWrite(addr+5,1,access|2);
+ this.linearWrite(addr+5,1,access|2,false);
  this.taskRegister={selector:value,base,limit};
  return;
 }if(ext===1){
@@ -160,7 +160,7 @@ if(ext===0xa2){this.cpuid();return;}if(ext===0x31){if((this.cs&3)&&(this.cr[4]&4
 if([0xb6,0xb7,0xbe,0xbf].includes(ext)){const w=(ext&1)?2:1,x=decode(w);let v=x.get();if(ext&8)v=(v<<(32-w*8))>>(32-w*8);put(x.r,v);return;}if(ext>=0x80&&ext<=0x8f){const v=imm(n),f=[!!this.of,!!this.cf,!!this.z,!!(this.cf||this.z),!!this.sf,!!this.pf,!!this.sf!==!!this.of,!!this.z||!!this.sf!==!!this.of];if(f[(ext&15)>>1]!==!!(ext&1))this.ip=n===4?(this.ip+v)>>>0:(this.ip+v)&65535;return;}if(ext===0x30||ext===0x32){msrOp(this,ext,start,32);return;}if(ext===0x20||ext===0x22){const m=fetch(),c=(m>>>3)&7,r=m&7;if(m<192||![0,2,3,4].includes(c))throw Error("Invalid control register operand");if(ext===0x20)this.wide[r]=this.cr[c];else{const v=this.wide[r];if(c===0&&!(v&1)){
  const cs=this.protectedCS;
  if((this.cs&3)||!cs||cs.wide||cs.long||this.iff||(this.cr[0]&0x80000000)||(v&0x80000000)||
-    this.ip+4>cs.limit||this.linearRead(cs.base+this.ip,1)!==0xea)
+    this.ip+4>cs.limit||this.linearRead(cs.base+this.ip,1,true)!==0xea)
   throw Error("Only an interrupt-disabled 16-bit far-jump return to real mode is supported");
  this.realModeJump={base:cs.base,limit:cs.limit};
 }

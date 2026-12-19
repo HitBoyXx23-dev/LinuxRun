@@ -2,10 +2,10 @@
 module.exports=CPU=>{
  const step=CPU.prototype.step,u=v=>BigInt.asUintN(64,v);
  const canonical=v=>u(BigInt.asIntN(48,v))===v;
- const read=(c,a,n,x=false)=>{let v=0n;for(let i=0;i<n;i++)v|=BigInt(c.mem[c.translate64(u(a+BigInt(i)),false,x)])<<BigInt(i*8);return v;};
+ const read=(c,a,n,x=false,user)=>{let v=0n;for(let i=0;i<n;i++)v|=BigInt(c.mem[c.translate64(u(a+BigInt(i)),false,x,user)])<<BigInt(i*8);return v;};
  CPU.prototype.longInterrupt=function(vector,errorCode){
   const t=this.idtr,off=vector*16;if(!t||off+15>t.limit)throw Error('IDT bounds');
-  const a=BigInt(t.base)+BigInt(off),lo=read(this,a,8),hi=read(this,a+8n,8),attr=Number(lo>>40n&255n),sel=Number(lo>>16n&65535n);
+  const a=BigInt(t.base)+BigInt(off),lo=read(this,a,8,false,false),hi=read(this,a+8n,8,false,false),attr=Number(lo>>40n&255n),sel=Number(lo>>16n&65535n);
   if(!(attr&128)||![14,15].includes(attr&31)||(lo>>32n&255n)||(hi>>32n))throw Error('Unsupported long IDT gate');
   const ip=(lo&65535n)|((lo>>48n)<<16n)|((hi&0xffffffffn)<<32n),d=this.descriptor(sel);
   if(!d.code||!d.long||d.wide||(sel&3)||(this.cs&3)||!canonical(ip))throw Error('Unsupported long interrupt target');
