@@ -608,3 +608,16 @@ register moves do not classify or quiet an occupied ext80 bit pattern.
 Portable real/protected/long checks verify pending #MF and CR0.TS #NM
 with no state change. FSAVE/FRSTOR legacy images and other x87/SIMD
 instructions and exceptions remain unimplemented. No new feature bits.
+
+## v0.35.82
+
+Legacy protected-format FNSAVE/FRSTOR save 94 or 108 bytes according to
+operand size. Native comparisons verify exact defined image fields,
+canonical tag reconstruction from raw ext80 payloads, normalization of
+FCW and pending status, all post-reset dormant raw payloads, and unchanged
+XMM/MXCSR. Portable tests verify split-page save/restore and precise
+retry, 16-bit protected-mode width switching, and WAIT vs. FNSAVE.
+Imported legacy pointers round-trip in the defined fields and are cleared
+by FNSAVE/FNINIT. Live FIP/FDP/FOP updates, conversion of legacy pointers
+to/from FXSAVE formats, real-mode environment layouts, and FNSTENV/FLDENV
+are not implemented. No CPU feature bits changed.

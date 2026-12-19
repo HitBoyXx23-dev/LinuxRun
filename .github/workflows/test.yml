@@ -15,6 +15,7 @@ jobs:
       - run: node tests/test.js
       - run: node tests/mmx-move-faults.js
       - run: node tests/x87-register-guest.js
+      - run: node tests/x87-legacy-faults.js
       - run: node --test tests/serial-terminal.js
       - name: Compare SSE square roots with native x86-64
         if: runner.os == 'Linux' && runner.arch == 'X64'
@@ -154,3 +155,9 @@ jobs:
         run: |
           cc -O2 -Wall -Wextra -Werror tests/x87-register-oracle.c -o "$RUNNER_TEMP/x87-register-oracle"
           "$RUNNER_TEMP/x87-register-oracle" | node tests/x87-register-diff.js
+      - name: Compare legacy x87 state images with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-legacy-oracle.c -o "$RUNNER_TEMP/x87-legacy-oracle"
+          "$RUNNER_TEMP/x87-legacy-oracle" | node tests/x87-legacy-diff.js

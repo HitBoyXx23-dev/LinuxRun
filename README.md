@@ -1,4 +1,25 @@
-# LinuxRun v0.9
+# LinuxRun
+
+LinuxRun v0.35.82 is a preview of an original Node.js x86 emulator. It
+does not run a separate emulator behind the CLI. Install Node.js 22 or
+newer; on Windows, you can drop an ISO onto `run.bat` or start it from a
+terminal. Ubuntu and Windows run the CPU regressions; an Arch guest
+install has not been verified on either.
+
+Inspect an ISO without booting:
+```sh
+node src/main.js path/to/image.iso --inspect
+```
+
+**Arch status:** The official December 2026 ISO loads the kernel and
+initramfs using its BIOS menu, then stops at the FPU/SSE/SSE2 requirement.
+LinuxRun cannot yet boot that ISO to a shell, install Arch, or reboot an
+installed guest. A zero host exit after a guest halt is not a boot pass.
+See [TEST-RESULTS.txt](TEST-RESULTS.txt) for the exact run.
+
+## Release history
+
+### v0.9
 Custom Node.js x86 interpreter, CLI only. Install Node.js 22+, double-click run.bat or drag an ISO onto it. Alternatively: node src/main.js "path.iso" --inspect. No external emulator. Real Arch Linux cannot boot yet. RAM remains 1 MiB. Host specifications are detected, not replicated. BIOS no-emulation boot entries only; UEFI inspection only. Windows launcher not tested.
 
 ## v0.10
@@ -464,3 +485,12 @@ physical tags. FLD, FXCH, FST and FSTP register forms now implement
 masked and unmasked empty-stack behavior, including the ST0 alias
 and the FLD empty-source priority over a full push destination.
 This does not change the advertised CPU features.
+
+### v0.35.82: protected-format x87 save and restore
+
+FNSAVE and FRSTOR now handle the legacy 94- and 108-byte state images
+in protected and long mode. They preserve all eight raw x87 payloads,
+rebuild physical tags, and keep XMM/MXCSR separate. A split-page operand
+is checked before changing guest memory or x87 state. FNSAVE can save a
+pending exception before reset; FRSTOR waits on an already pending fault.
+This is not general real-mode environment support or a completed Arch boot.

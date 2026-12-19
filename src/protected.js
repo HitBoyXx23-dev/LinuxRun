@@ -1,4 +1,5 @@
 const x87Bus=require('./x87bus');
+const x87legacy=require('./x87legacy');
 const mmx=require('./mmxstate');
 const x87Stack=require('./x87stack');
 const xmmOps=require('./xmmops');
@@ -187,8 +188,8 @@ if([0xc0,0xc1,0xd0,0xd1,0xd2,0xd3].includes(op)){
 if(op===0x9b){const vector=x87env.waitVector(this);if(vector){this.ip=start;this.protectedInterrupt(vector);}return;}
  if([0xd8,0xd9,0xda,0xdb,0xdc,0xdd,0xde,0xdf].includes(op)){
  if(this.cr[0]&12){this.ip=start;this.protectedInterrupt(7);return;}
- const rewind=this.ip,modrm=fetch();
- if(!x87env.noWait(op,modrm)&&x87env.pending(this)){const vector=x87env.defer(this);this.ip=start;this.protectedInterrupt(vector);return;}
+ const rewind=this.ip,modrm=fetch(),legacyKind=x87legacy.kind(op,modrm);
+ if(!legacyKind&&!x87env.noWait(op,modrm)&&x87env.pending(this)){const vector=x87env.defer(this);this.ip=start;this.protectedInterrupt(vector);return;}
  if(op===0xdb&&modrm===0xe2){x87env.clear(this);return;}
  if(op===0xdb&&modrm===0xe3){x87env.reset(this);return;}
   if(op===0xdf&&modrm===0xe0){this.r[0]=x87env.word(this,false);return;}
@@ -197,6 +198,12 @@ if(op===0x9b){const vector=x87env.waitVector(this);if(vector){this.ip=start;this
   throw Error('Unsupported protected x87 '+op.toString(16)+' operation');
  }
  this.ip=rewind;
+ if(legacyKind){
+  const wide=n===4,x=decode(x87legacy.size(wide));
+  if(legacyKind===4&&x87env.pending(this)){const vector=x87env.defer(this);this.ip=start;this.protectedInterrupt(vector);return;}
+  x87legacy.run(this,legacyKind,wide,x87Bus(this,(i,w)=>this.translate(x.address(w)+i,w)));
+  return;
+ }
  const spec=x87Stack.memory(op,(modrm>>>3)&7),x=decode(spec?.width??2);
  if(spec&&x87Stack(this,op,modrm,x87Bus(this,(i,w)=>this.translate(x.address(w)+i,w))))return;
  if((op!==0xd9&&op!==0xdd)||x.r!==7)throw Error('Unsupported protected x87 '+op.toString(16)+' operation');

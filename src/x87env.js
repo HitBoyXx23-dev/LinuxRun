@@ -13,6 +13,7 @@ exports.setTop=(legacy,next)=>{
 exports.reset=cpu=>{
  const legacy=cpu.fxLegacy??=Buffer.alloc(160);
  exports.setTop(legacy,0);
+ cpu.x87LegacyPointers=undefined;
  legacy.fill(0,0,24);legacy.writeUInt16LE(0x037f,0);
 };
 exports.word=(cpu,control)=>cpu.fxLegacy?.readUInt16LE(control?0:2)??(control?0x037f:0);

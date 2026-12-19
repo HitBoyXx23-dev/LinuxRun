@@ -33,6 +33,7 @@ function run(cpu,op,count,location,width){
    const mx=vector?checkMx(image.readUInt32LE(24)):undefined;
    const next=vector?Array.from({length:count},(_,i)=>image.readBigUInt64LE(160+i*16)|(image.readBigUInt64LE(168+i*16)<<64n)):null;
    cpu.fxLegacy=Buffer.from(image.subarray(0,160));
+   cpu.x87LegacyPointers=undefined;
    if(vector){
     cpu.mxcsr=mx;
     const xmm=cpu.xmm??=Array(16).fill(0n);
