@@ -437,3 +437,12 @@ flags. A masked fault commits the defined indefinite value; an unmasked
 fault preserves the destination and defers the guest exception. Memory
 faults are tested before status and stack updates where a memory access
 must occur. This is partial x87 support, not full FPU/SSE/SSE2 readiness.
+
+### v0.35.79: x87 empty comparisons, unary operations, and integer stores
+
+Extends stack-fault handling to supported compares, FSQRT/FRNDINT and
+FIST/FISTP/FISTTP. Empty comparisons report unordered; unmasked faults
+do not pop. Masked empty integer stores write the signed indefinite value
+at the exact destination width; unmasked stores do not write. Native and
+guest tests cover flags, deferred exceptions and atomic memory faults.
+Raw CPU feature reporting is unchanged; exact Arch boot is not complete.

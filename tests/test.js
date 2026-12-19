@@ -2060,3 +2060,56 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  }finally{x64.longInterrupt=old;}
  console.log('Long unmasked empty FSTP skips memory, exposes pending status and defers #MF until FWAIT passed');
 }
+{
+ const d={base:0,limit:0xffff,wide:true,writable:true};
+ for(const masked of [false,true]){
+  const c=new CPU();
+  c.cr=new Uint32Array([0x80010031,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+  c.mem.writeUInt32LE(0x3003,0x2000);c.mem.writeUInt32LE(0x9003,0x301c);c.mem.writeUInt32LE(0xa003,0x3014);
+  c.mem.writeUInt16LE(masked?0x037f:0x037e,0x9c20);
+  c.mem.fill(0x5a,0xaffb,0xb005);
+  c.mem.set([0xdb,0xe3,0xd9,0x2d,0x20,0x7c,0,0,0xdf,0x3d,0xfc,0x5f,0,0],0x9c00);
+  let fault=null;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+  c.step();c.step();c.step();
+  assert.equal(c.mem.readBigUInt64LE(0xaffc),0x5a5a5a5a5a5a5a5an);
+  assert.equal(c.fxLegacy[4],0);
+  if(masked){
+   assert.deepEqual(fault,[14,2,0x7c08]);assert.equal(c.fxLegacy.readUInt16LE(2),0);
+   c.mem.writeUInt32LE(0xb003,0x3018);c.step();
+   assert.equal(c.mem.readBigUInt64LE(0xaffc),0x8000000000000000n);
+   assert.equal(c.mem[0xaffb],0x5a);assert.equal(c.mem[0xb004],0x5a);
+   assert.equal(c.fxLegacy.readUInt16LE(2)&0xbac1,0x0841);
+  }else{
+   assert.equal(fault,null);assert.equal(c.fxLegacy.readUInt16LE(2)&0xbac1,0x80c1);
+  }
+  assert.equal(c.ip,0x7c0e);
+ }
+ console.log('Protected FISTP qword: masked split-page store restarts atomically; unmasked empty operand defers without data access passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x80010031,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.mem.writeUInt32LE(0x3003,0x2000);c.mem.writeUInt32LE(0x9003,0x301c);
+ c.mem.set([0xdb,0xe3,0xd8,0x1d,0,0x50,0,0],0x9c00);
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();c.step();assert.deepEqual(fault,[14,0,0x7c02]);assert.equal(c.fxLegacy.readUInt16LE(2),0);
+ c.mem.writeUInt32LE(0xa003,0x3014);c.mem.writeUInt32LE(0x3f800000,0xa000);c.step();
+ assert.equal(c.fxLegacy.readUInt16LE(2)&0xffc1,0x4d41);
+ assert.equal(c.ip,0x7c08);
+ console.log('Protected empty FCOMP memory fetch takes precedence over x87 stack underflow and masked retry pops once passed');
+}
+{
+ x64.cr[0]|=32;x64.cr[0]&=~12;x64.rip=0xad00n;
+ x64.mem.writeUInt16LE(0x037e,0xae00);
+ x64.mem.set([0xdb,0xe3,0xd9,0x2d,0xf8,0,0,0,0xdf,0xf1,0xdf,0xe0,0x9b],0xad00);
+ const old=x64.longInterrupt;let fault=null;x64.longInterrupt=(v,e)=>{fault=[v,e,x64.rip];};
+ try{
+  x64.step();x64.step();
+  x64.of=x64.sf=x64.af=true;x64.cf=x64.pf=x64.z=false;
+  x64.step();x64.step();
+  assert.equal(x64.reg64[0]&0xffc1n,0x80c1n);assert.equal(x64.fxLegacy[4],0);
+  assert(x64.cf&&x64.pf&&x64.z&&!x64.of&&!x64.sf&&!x64.af);
+  assert.equal(fault,null);x64.step();assert.deepEqual(fault,[16,undefined,0xad0cn]);
+ }finally{x64.longInterrupt=old;}
+ console.log('Long empty unmasked FCOMIP returns unordered EFLAGS without a pop and defers #MF passed');
+}

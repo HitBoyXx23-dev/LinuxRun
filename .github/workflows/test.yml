@@ -130,3 +130,9 @@ jobs:
         run: |
           cc -O2 -Wall -Wextra -Werror tests/x87-stack-fault-oracle.c -o "$RUNNER_TEMP/x87-stack-fault-oracle"
           "$RUNNER_TEMP/x87-stack-fault-oracle" | node tests/x87-stack-fault-diff.js
+      - name: Compare x87 empty compares, unary operations and integer stores
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-empty-operand-oracle.c -o "$RUNNER_TEMP/x87-empty-operand-oracle"
+          "$RUNNER_TEMP/x87-empty-operand-oracle" | node tests/x87-empty-operand-diff.js

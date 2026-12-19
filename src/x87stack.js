@@ -69,6 +69,14 @@ function stack(cpu,op,modrm,mem){
   write(dest,INDEFINITE);b[4]|=tag(dest);
   if(popping)pop();
  };
+ const compareUnderflow=spec=>{
+  const pending=x87env.stackFault(cpu,false);
+  // Empty-stack comparisons report unordered even if invalid is unmasked;
+  // unlike a masked fault, the pending unmasked path does not pop.
+  if(spec.eflags){cpu.z=cpu.pf=cpu.cf=true;cpu.of=cpu.sf=cpu.af=false;}
+  else b.writeUInt16LE(b.readUInt16LE(2)|0x4500,2);
+  if(!pending&&spec.pops)pop(spec.pops);
+ };
  const compareWith=(source,spec)=>{
   const {relation,flags:exceptions}=compare(read(0),source,spec.ordered);
   if(x87env.record(cpu,exceptions)){
@@ -83,7 +91,11 @@ function stack(cpu,op,modrm,mem){
   b.writeUInt16LE(sw,2);
   if(spec.pops)pop(spec.pops);
  };
- if(regCompare){compareWith(regCompare.zero?0n:read(i),regCompare);return true;}
+ if(regCompare){
+  if(empty(0)||(!regCompare.zero&&empty(i)))compareUnderflow(regCompare);
+  else compareWith(regCompare.zero?0n:read(i),regCompare);
+  return true;
+ }
  const operate=(dest,lhs,rhs,kind)=>{
   const cw=b.readUInt16LE(0),result=binary(lhs,rhs,kind,cw);
   if(x87env.record(cpu,result.flags))return false;
@@ -108,7 +120,11 @@ function stack(cpu,op,modrm,mem){
   if(kind==='loadInt'){push(normalize(BigInt.asIntN(width*8,mem.load(width)),0));return true;}
   if(kind==='arithmetic'||kind==='compare'){
    const raw=mem.load(width);
-   if(kind==='arithmetic'&&empty(0)){arithmeticUnderflow(0);return true;}
+   if(empty(0)){
+    if(kind==='compare')compareUnderflow(spec);
+    else arithmeticUnderflow(0);
+    return true;
+   }
    if(!spec.integer&&raw&((1n<<BigInt(width===4?23:52))-1n)&&
       !(raw & (width===4?0x7f800000n:0x7ff0000000000000n)))throw Error('Unsupported x87 denormal arithmetic operand');
    const source=spec.integer?normalize(BigInt.asIntN(width*8,raw),0):fromIEEE(raw,width);
@@ -116,12 +132,13 @@ function stack(cpu,op,modrm,mem){
    return true;
   }
   const cw=b.readUInt16LE(0);
-  if(empty(0)&&(kind==='store'||kind==='storePop')){
+  if(empty(0)&&(kind==='store'||kind==='storePop'||kind==='storeInt')){
    if(cw&1){
-    const maskedValue=width===10?INDEFINITE:width===8?0xfff8000000000000n:0xffc00000n;
+    const maskedValue=kind==='storeInt'?(1n<<BigInt(width*8-1)):
+      width===10?INDEFINITE:width===8?0xfff8000000000000n:0xffc00000n;
     mem.store(width,maskedValue);
    }
-   if(!x87env.stackFault(cpu,false)&&kind==='storePop')pop();
+   if(!x87env.stackFault(cpu,false)&&(kind==='storePop'||spec.pop))pop();
    return true;
   }
   const value=read(0);
@@ -135,6 +152,7 @@ function stack(cpu,op,modrm,mem){
  }
  if(op===0xd9){
   if(modrm===0xfa||modrm===0xfc){
+   if(empty(0)){arithmeticUnderflow(0);return true;}
    const result=unary(read(0),modrm===0xfa?'sqrt':'round',b.readUInt16LE(0));
    if(x87env.record(cpu,result.flags))return true;
    write(0,result.raw);

@@ -570,3 +570,15 @@ in compare, unary, x87 register moves and integer stores still require
 dedicated implementation; empty-register dormant payloads are not modeled.
 Next: compare/unary/integer store stack faults and format/state correctness.
 No feature-bit changes. Exact Arch shell, installation and reboot remain open.
+
+## v0.35.79
+
+Extends x87 empty-operand behavior to supported comparisons, FSQRT/FRNDINT
+and integer stores. Matches native empty-stack unordered status/EFLAGS and
+masked pop behavior while deferring unmasked #MF without a pop. Memory
+source faults precede x87 status changes; masked integer stores commit
+exact sign-bit-only results after complete translation. Native suite covers
+23 forms in both invalid-mask states; it does not assert behavior for
+non-stack invalid exceptions or dormant register bits. Empty x87 register
+moves, full FX/MMX state convergence, other arithmetic exception paths,
+and the exact Arch live shell/installation/reboot remain open.
