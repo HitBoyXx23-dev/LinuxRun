@@ -1,4 +1,5 @@
 const floatOp=require('./ssefloat');
+const estimate=require('./sse-estimate');
 const packedInt=require('./sseint');
 const bits=BigInt.asUintN;
 const packed=new Set([0x6f,0x7f,0xef,0xdb,0xeb,0xfc,0xfd,0xfe,0xd4,0xf8,0xf9,0xfa,0xfb,0x74,0x75,0x76,0x64,0x65,0x66,0xdf,0xda,0xde,0xea,0xee]);
@@ -22,7 +23,8 @@ function checkFence(override,rep,locked){
 const laneMove=ext=>ext===0x12||ext===0x13||ext===0x16||ext===0x17;
 const laneStore=ext=>ext===0x13||ext===0x17;
 const floatInterleave=ext=>ext===0x14||ext===0x15;
-function checkLanePrefixes(ext,locked,rep=false){
+function checkLanePrefixes(ext,locked,rep=false,override=false){
+ if(estimate.has(ext)&&(locked||override||(rep&&rep!==0xf3)))throw Object.assign(Error('Invalid SSE estimate prefix'),{guestSimd:6});
  if((locked&&(laneMove(ext)||floatInterleave(ext)||nonTemporal(ext)||wordMove(ext)||minmax(ext)))||(rep&&(wordMove(ext)||ext===0xe7)))
   throw Object.assign(Error('Invalid SIMD register or store prefix'),{guestSimd:6});
 }
@@ -99,6 +101,7 @@ function saturatingPack(a,b,width,signed){
 }
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(estimate.has(ext))return !override&&(!rep||rep===0xf3);
  if(wordMove(ext)||ext===0xe7)return override&&!rep;
  if(ext===0x2b)return !rep;
  if(laneMove(ext)||floatInterleave(ext))return !rep;
@@ -118,6 +121,7 @@ function size(ext,rep,override,intBits=32){
  if(widthConversion(ext))return override?16:rep===0xf3?4:8;
  if(rep&&ext===0x2a)return intBits/8;
  if(comparison(ext))return override?8:4;
+ if(estimate.has(ext)&&rep===0xf3)return 4;
  return rep&&(maskComparison(ext)||toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11)?(rep===0xf2?8:4):16;
 }
 function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
@@ -129,7 +133,7 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  const align=unaligned?false:widthConversion(ext)?override:shuffle(ext)||packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
-  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||packedInt.has(ext)||nonTemporal(ext)||minmax(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
+  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||packedInt.has(ext)||nonTemporal(ext)||minmax(ext)||estimate.has(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(wordMove(ext)){
@@ -166,6 +170,11 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   writeInt(reg,raw);return;
  }
  const a=xmm[reg];
+ if(estimate.has(ext)){
+  let out=scalar?a&~0xffffffffn:0n;
+  for(let i=0n;i<(scalar?32n:128n);i+=32n)out|=estimate.lane(b>>i,ext)<<i;
+  xmm[reg]=out;return;
+ }
  if(packedInt.has(ext)){xmm[reg]=packedInt.run(ext,a,b);return;}
  if(laneMove(ext)){
   // Legacy MOV[HL]PS register names encode opposite halves. The 66

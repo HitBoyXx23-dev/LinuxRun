@@ -66,7 +66,7 @@ if(ext===0xae){
  if(xmmOps.isFence(m)){xmmOps.checkFence(override,rep,locked);return;}
  this.ip=ip;
 }
-xmmOps.checkLanePrefixes(ext,locked,rep);
+xmmOps.checkLanePrefixes(ext,locked,rep,override);
 if(override&&xmmOps.immediateShift(ext)){
  xmmOps.checkShiftPrefixes(rep,locked);
  return xmmOps.runImmediateShift(this,ext,fetch(),false,fetch);
