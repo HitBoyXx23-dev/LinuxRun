@@ -41,6 +41,7 @@ if(op===0x9b){const vector=x87env.waitVector(this);if(vector){this.rip=start;thi
 }
 let ext=0;if(op===0x0f){const q=fetch();
 xmmOps.checkDataPackPrefixes(q,override,rep,lock);
+xmmOps.checkLanePrefixes(q,lock);
 if(override&&xmmOps.immediateShift(q)){
  xmmOps.checkShiftPrefixes(rep,lock);
  return xmmOps.runImmediateShift(this,q,fetch(),!!(rex&1),fetch);

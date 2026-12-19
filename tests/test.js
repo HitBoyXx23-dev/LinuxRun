@@ -1970,3 +1970,48 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  }finally{x64.longInterrupt=old;}
  console.log('Long PACKSSDW aliases snapshot before clipping and reject LOCK and invalid F3 prefix passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([16,0,0,0,512]);c.xmm=Array(16).fill(0n);c.mxcsr=0x1f00;
+ c.mem.writeBigUInt64LE(0x8877665544332211n,0xfff8);
+ c.xmm[1]=0x1122334455667788ffffffffffffffffn;
+ c.mem.set([0x66,0x0f,0x12,0x0e,0xf8,0xff,0x0f,0x12,0xc9,0x0f,0x17,0x0e,0x01,0x06],0x7c00);
+ c.mem[0x600]=c.mem[0x609]=0x5a;c.cf=c.of=true;
+ c.step();assert.equal(c.xmm[1],0x11223344556677888877665544332211n);
+ c.step();assert.equal(c.xmm[1],0x11223344556677881122334455667788n);
+ c.step();assert.equal(c.mem.readBigUInt64LE(0x601),0x1122334455667788n);
+ assert.equal(c.mem[0x600],0x5a);assert.equal(c.mem[0x609],0x5a);
+ assert(c.cf&&c.of);assert.equal(c.mxcsr,0x1f00);
+ console.log('Real half-lane moves read m64 at segment end, snapshot MOVHLPS aliases and store exact unaligned m64 passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x80010011,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.mem.writeUInt32LE(0x3003,0x2000);c.mem.writeUInt32LE(0x9003,0x301c);c.mem.writeUInt32LE(0xa003,0x3014);
+ c.mem.set([0x66,0x0f,0x17,0x05,0xfc,0x5f,0,0],0x9c00);
+ c.mem.fill(0x5a,0xaffb,0xb000);c.mem.fill(0x5a,0xb000,0xb005);
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0xdeadcafebad0c0den<<64n;
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();assert.deepEqual(fault,[14,2,0x7c00]);
+ assert.equal(c.mem.readUInt32LE(0xaffc),0x5a5a5a5a);
+ c.mem.writeUInt32LE(0xb003,0x3018);
+ c.step();assert.equal(c.ip,0x7c08);
+ assert.equal(c.mem.readBigUInt64LE(0xaffc),0xdeadcafebad0c0den);
+ assert.equal(c.mem[0xaffb],0x5a);assert.equal(c.mem[0xb004],0x5a);
+ console.log('Protected MOVHPD split store preserves first-page bytes on write #PF and restarts atomically passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f00;
+ x64.xmm[8]=0x0123456789abcdef1122334455667788n;
+ x64.mem.set([0x4d,0x0f,0x16,0xc0,0x66,0x4d,0x0f,0x16,0xc0],0xad00);
+ x64.step();assert.equal(x64.xmm[8],0x11223344556677881122334455667788n);
+ let fault;const old=x64.longInterrupt;x64.longInterrupt=(v,e)=>{fault=[v,e,x64.rip];};
+ try{
+  for(const bytes of [[0x66,0x4d,0x0f,0x16,0xc0],[0x0f,0x13,0xc0],[0xf0,0x0f,0x16,0xc0]]){
+   x64.mem.set(bytes,0xad04);x64.step();assert.deepEqual(fault,[6,undefined,0xad04n]);
+   assert.equal(x64.xmm[8],0x11223344556677881122334455667788n);
+  }
+  x64.mem.set([0x66,0x44,0x0f,0x15,0x05,0xf4,0,0,0],0xad04);
+  x64.step();assert.deepEqual(fault,[13,0,0xad04n]);
+ }finally{x64.longInterrupt=old;}
+ console.log('Long MOVLHPS alias snapshots old low half; use of invalid register forms/LOCK or unaligned UNPCKHPD faults passed');
+}

@@ -1,13 +1,13 @@
-LinuxRun 0.35.76 preview. Linux x86-64, Node.js 24.24.0.
-- CPU/device suite: node tests/test.js (304 passing).
+LinuxRun 0.35.77 preview. Linux x86-64, Node.js 24.24.0.
+- CPU/device suite: node tests/test.js (307 passing).
 - Serial terminal: node --test tests/serial-terminal.js (1 passing).
-- All optional native SSE/x87 steps passed on Linux with fortified libc.
-- New: 17,424 native SSE2 packed interleave and saturation results compared
-  through long-mode decoding (11 instructions, 528 patterns, 3 operand forms).
-  Includes signed saturation boundaries, same-register operands, REX.B/REX.R,
-  aligned RIP-relative m128 memory sources, and unchanged MXCSR and EFLAGS.
-- Real/protected/long guest tests cover aligned segment-end access, restartable
-  #PF without destination modification, alignment #GP and invalid-prefix #UD.
+- All optional native SSE/x87 suites passed on Linux with fortified libc.
+- New: 3,072 native SSE/SSE2 lane movement and interleave comparisons through
+  the long-mode decoder. Includes valid memory, distinct register and alias
+  forms, high registers, REX.W ignoring for lane width, unchanged MXCSR/EFLAGS,
+  and untouched adjacent memory bytes.
+- Guest tests verify exact m64 memory width through segment end, invalid
+  register forms, m128 alignment, and atomic restart of a split-page store.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468

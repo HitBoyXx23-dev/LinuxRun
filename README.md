@@ -418,3 +418,13 @@ Adds eight low/high XMM interleaves and three saturating pack operations:
 PACKSSWB, PACKUSWB and PACKSSDW. Register, alias and aligned memory forms
 are compared against native x86-64. This incremental update does not
 advertise additional CPU feature bits or establish an Arch live shell.
+
+### v0.35.77: SSE lane moves and floating interleaves
+
+Supports MOVLPS/HPS, MOVLPD/HPD, MOVHLPS/LHPS and UNPCKL/HPS/PD in the
+canonical legacy encodings. Low/high memory moves transfer exactly eight
+bytes and preserve the opposite register half on loads. Floating
+interleaves keep the 16-byte alignment rule for memory operands. Intel
+describes the data-transfer behavior in the
+[Software Developer’s Manual, Volume 1](https://cdrdv2-public.intel.com/843827/253665-sdm-vol-1-dec-24.pdf#page=272).
+SSE3 repeated-lane forms and new CPU feature bits are not included.

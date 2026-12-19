@@ -547,3 +547,14 @@ precise #UD/#GP/#PF paths and retry without modifying the destination.
 The next CPU tranche should cover the legacy 0F 12–17 lane moves/unpacks,
 C4/C5 insert/extract, and x87/FX state convergence. No requirement was
 bypassed and full exact-ISO boot, installation and reboot remain open.
+
+## v0.35.77
+
+Implemented the canonical legacy 0F 12–17 lane moves and float interleaves
+for no mandatory prefix and 66, including memory-only forms, aliases, and
+high XMM registers. Guest checks cover segment-end-width moves, unaligned
+m64, invalid register forms, LOCK, m128 alignment, and atomic page-fault
+retry for split m64 stores. The 3,072 native oracle comparisons cover all
+valid destination/source combinations, exact output bytes and flags.
+Next: C4/C5 insert/extract, packed integer arithmetic, and x87/FX state
+convergence. Exact Arch live shell, installation and reboot remain open.
