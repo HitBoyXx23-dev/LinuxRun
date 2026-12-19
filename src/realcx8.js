@@ -17,6 +17,7 @@ module.exports=CPU=>{
   const simd=xmmOps.supported(ext,override,rep);
   if(!simd&&((ext!==0xc7&&ext!==0xae)||override||rep)){this.ip=start;return prior.call(this);}
   const m=this.byte(),mode=m>>>6,rm=m&7,sub=(m>>>3)&7;
+  if(simd)xmmOps.checkOperand(ext,rep,override,mode!==3);
   if(simd&&locked)throw Object.assign(Error('LOCK is invalid for SSE'),{guestSimd:6});
   if(!simd&&(mode===3||(ext===0xc7?sub!==1:sub>3||locked)))throw Error('Invalid real-mode 0F '+ext.toString(16)+' operand');
   let ea;

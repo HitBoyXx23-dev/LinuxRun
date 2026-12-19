@@ -1799,3 +1799,56 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  finally{x64.longInterrupt=old;}
  console.log('Long CVTSS2SD unaligned scalar memory and precise packed shift alignment #GP passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([16,0,0,0,512]);c.mxcsr=0x1f00;
+ c.xmm=Array(16).fill(0xffffffffffffffffffffffffffffffffn);c.wide[1]=0x89abcdef;c.of=true;
+ c.mem.set([0x66,0x0f,0x6e,0xc1,0x66,0x0f,0x7e,0xc2,0x0f,0x50,0xc0,
+  0x66,0x0f,0xd6,0x06,0xf8,0xff,0xf3,0x0f,0x7e,0x1e,0xf8,0xff],0x7c00);
+ c.step();assert.equal(c.xmm[0],0x89abcdefn);
+ c.step();assert.equal(c.wide[2],0x89abcdef);
+ c.step();assert.equal(c.wide[0],1);
+ c.step();assert.equal(c.mem.readBigUInt64LE(0xfff8),0x89abcdefn);
+ c.step();assert.equal(c.xmm[3],0x89abcdefn);assert(c.of);assert.equal(c.mxcsr,0x1f00);
+ console.log('Real MOVD/MOVQ routes mandatory prefix, full GPR, exact memory width, and MOVMSKPS passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x80010011,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.mem.writeUInt32LE(0x3003,0x2000);
+ c.mem.writeUInt32LE(0x9003,0x301c);c.mem.writeUInt32LE(0xb003,0x3010);c.mem.writeUInt32LE(0xc001,0x3014);
+ c.mem.set([0x66,0x0f,0xd6,0x05,0xfc,0x4f,0,0],0x9c00);
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0x1122334455667788n;
+ c.mem.writeUInt32LE(0xdadadada,0xbffc);c.mem.writeUInt32LE(0xcafecafe,0xc000);
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();assert.deepEqual(fault,[14,3,0x7c00]);
+ assert.equal(c.mem.readUInt32LE(0xbffc),0xdadadada);assert.equal(c.mem.readUInt32LE(0xc000),0xcafecafe);
+ c.mem.writeUInt32LE(0xc003,0x3014);c.step();
+ assert.equal(c.mem.readUInt32LE(0xbffc),0x55667788);assert.equal(c.mem.readUInt32LE(0xc000),0x11223344);
+ console.log('Protected MOVQ cross-page store preserves all data bytes on page fault and retries passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f00;
+ x64.xmm[8]=0xffffffffffffffffffffffffffffffffn;x64.reg64[9]=0x12345678fffffedcn;
+ x64.reg64[10]=0x5555555555555555n;x64.reg64[11]=0x123456789abcdef0n;
+ x64.mem.set([0x66,0x45,0x0f,0x6e,0xc1,0x66,0x45,0x0f,0x7e,0xc2,0x66,0x4d,0x0f,0x6e,0xd3,
+   0x66,0x45,0x0f,0xd6,0xc1,0xf3,0x45,0x0f,0x7e,0xd1],0xad00);
+ x64.step();assert.equal(x64.xmm[8],0xfffffedcn);
+ x64.step();assert.equal(x64.reg64[10],0xfffffedcn);
+ x64.step();assert.equal(x64.xmm[10],0x123456789abcdef0n);
+ x64.step();assert.equal(x64.xmm[9],0xfffffedcn);
+ x64.step();assert.equal(x64.xmm[10],0xfffffedcn);
+ console.log('Long MOVD/MOVQ distinguishes ModRM directions, REX.W width, and upper-bit clearing passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f00;
+ x64.xmm[9]=0xfff01234808080807f80000100000080n;
+ x64.reg64[8]=0xffffffffffffffffn;x64.cf=true;
+ x64.mem.set([0x66,0x45,0x0f,0x50,0xc1,0x66,0x45,0x0f,0xd7,0xc1,0x66,0x44,0x0f,0x50,0x03],0xad00);
+ x64.step();assert.equal(x64.reg64[8],2n);
+ x64.step();assert.equal(x64.reg64[8],0xcf41n);
+ assert(x64.cf);assert.equal(x64.mxcsr,0x1f00);x64.reg64[3]=0x800000000000n;
+ const old=x64.longInterrupt;let fault;x64.longInterrupt=(v,e)=>{fault=[v,e,x64.rip];};
+ try{x64.step();assert.deepEqual(fault,[6,undefined,0xad0an]);assert.equal(x64.reg64[8],0xcf41n);}
+ finally{x64.longInterrupt=old;}
+ console.log('Long MOVMSKPD and PMOVMSKB ignore NaN exceptions, overwrite full GPR, and reject memory passed');
+}

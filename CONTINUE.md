@@ -506,3 +506,11 @@ other IEEE operations until cross-checked.
 CI: 0.35.71's Ubuntu job compiled with fortified libc and rejected an unchecked
 signal-frame output write under -Werror. The affected native oracles now check the
 write result. The test matrix no longer cancels the other OS when one job fails.
+
+## v0.35.73
+
+Added canonical XMM MOVD/MOVQ transfers, three sign-mask opcodes, and guest
+tests for restartable cross-page writes, register-only #UD, mandatory prefixes
+and destination high-bit rules. Native x86-64 verification covers 6,144 move and
+196,608 mask results. Next: SHUFPS/SHUFPD, unpack/pack, immediate shifts and
+outstanding state/exception semantics. No generic feature bit changes.

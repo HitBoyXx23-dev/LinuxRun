@@ -386,3 +386,12 @@ and unsigned shift counts from the source's low 64 bits. This does not add
 immediate shifts (0F 71/72/73), MMX or AVX forms.
 See Intel's references for [width conversions](https://intel.github.io/SDM/category/fp-conversion.html)
 and [integer shifts](https://intel.github.io/SDM/category/integer-shift.html).
+
+### v0.35.73: XMM transfers and sign masks
+
+Adds legacy XMM MOVD/MOVQ register and memory forms, plus MOVMSKPS,
+MOVMSKPD and the XMM form of PMOVMSKB. Transfers use exact 4/8-byte
+memory widths and permit unaligned addresses. GPR dword writes clear high
+bits in long mode. Sign masks extract bit patterns without performing FP
+arithmetic. MMX forms are not included.
+See [Intel's data-transfer instruction reference](https://intel.github.io/SDM/category/data_transfer.html).

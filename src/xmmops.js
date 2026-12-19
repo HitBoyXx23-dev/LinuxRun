@@ -6,33 +6,49 @@ const base=new Set([0x10,0x11,0x28,0x29,0x54,0x55,0x56,0x57]);
 const toInteger=ext=>ext===0x2c||ext===0x2d;
 const comparison=ext=>ext===0x2e||ext===0x2f;
 const maskComparison=ext=>ext===0xc2;
+const gprMove=(ext,rep,override)=>override&&!rep&&(ext===0x6e||ext===0x7e);
+const qwordLoad=(ext,rep,override)=>ext===0x7e&&rep===0xf3&&!override;
+const qwordStore=(ext,rep,override)=>ext===0xd6&&!rep&&override;
+const signMask=(ext,rep,override)=>!rep&&(ext===0x50||(ext===0xd7&&override));
+const isStore=(ext,rep,override)=>[0x11,0x29,0x7f].includes(ext)||
+ (ext===0x7e&&gprMove(ext,rep,override))||qwordStore(ext,rep,override);
+function checkOperand(ext,rep,override,mem){
+ if(mem&&signMask(ext,rep,override))throw Object.assign(Error('Register-only SIMD mask'),{guestSimd:6});
+}
 const widthConversion=ext=>ext===0x5a;
 const variableShift={0xd1:[16,'r'],0xd2:[32,'r'],0xd3:[64,'r'],0xe1:[16,'a'],0xe2:[32,'a'],0xf1:[16,'l'],0xf2:[32,'l'],0xf3:[64,'l']};
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override)||signMask(ext,rep,override))return true;
  if(widthConversion(ext))return !rep||!override;
  if(packedConversion(ext))return !rep||(!override&&rep===0xf3);
  if(rep)return !override&&(ext===0x2a||toInteger(ext)||maskComparison(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11||(rep!==0xf2&&(ext===0x6f||ext===0x7f)));
  return maskComparison(ext)||comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&(packed.has(ext)||Object.hasOwn(variableShift,ext)));
 }
 function size(ext,rep,override,intBits=32){
+ if(gprMove(ext,rep,override))return intBits/8;
+ if(qwordLoad(ext,rep,override)||qwordStore(ext,rep,override))return 8;
  if(widthConversion(ext))return override?16:rep===0xf3?4:8;
  if(rep&&ext===0x2a)return intBits/8;
  if(comparison(ext))return override?8:4;
  return rep&&(maskComparison(ext)||toInteger(ext)||arithmetic.has(ext)||ext===0x10||ext===0x11)?(rep===0xf2?8:4):16;
 }
 function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
+ checkOperand(ext,rep,override,mem);
  if(cpu.cr?.[0]&4||!(cpu.cr?.[4]&512))throw Object.assign(Error('SSE unavailable'),{guestSimd:6});
  if(cpu.cr?.[0]&8)throw Object.assign(Error('SSE device not available'),{guestSimd:7});
- const xmm=cpu.xmm??=Array(16).fill(0n),store=[0x11,0x29,0x7f].includes(ext);
+ const xmm=cpu.xmm??=Array(16).fill(0n),store=isStore(ext,rep,override);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
- const align=widthConversion(ext)?override:packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
+ const unaligned=gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override);
+ const align=unaligned?false:widthConversion(ext)?override:packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
   if(packedConversion(ext)||widthConversion(ext)||variableShift[ext])throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(store){
+  if(!mem&&gprMove(ext,rep,override)){writeInt(rm,xmm[reg]&low,intBits);return;}
+  if(!mem&&qwordStore(ext,rep,override)){xmm[rm]=xmm[reg]&low;return;}
   if(!mem)xmm[rm]=scalar?(xmm[rm]&~low)|(xmm[reg]&low):xmm[reg];
   else {
    const physical=Array.from({length:bytes},(_,i)=>location(i,true));
@@ -40,8 +56,15 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   }
   return;
  }
- let b=mem?0n:ext===0x2a?readInt(rm):xmm[rm];
+ let b=mem?0n:(ext===0x2a||gprMove(ext,rep,override))?readInt(rm,intBits):xmm[rm];
  if(mem)for(let i=0;i<bytes;i++)b|=BigInt(cpu.mem[location(i,false)])<<BigInt(i*8);
+ if(gprMove(ext,rep,override)||qwordLoad(ext,rep,override)){xmm[reg]=b&low;return;}
+ if(signMask(ext,rep,override)){
+  const w=BigInt(ext===0xd7?8:override?64:32);
+  let mask=0n;
+  for(let i=0n;i<128n/w;i++)mask|=((b>>(i*w+w-1n))&1n)<<i;
+  writeInt(reg,mask,32);return;
+ }
  if(toInteger(ext)){
   const mx=cpu.mxcsr??0x1f80;
   const {raw,flags}=floatOp.toInteger(b&low,bytes*8,intBits,ext===0x2c,mx);
@@ -151,4 +174,4 @@ function commitExceptions(cpu,mx,flags){
  }
  cpu.mxcsr=mx|flags;
 }
-module.exports={supported,size,run};
+module.exports={supported,size,run,isStore,checkOperand,gprMove};
