@@ -1,13 +1,12 @@
-LinuxRun 0.35.77 preview. Linux x86-64, Node.js 24.24.0.
-- CPU/device suite: node tests/test.js (307 passing).
+LinuxRun 0.35.78 preview. Linux x86-64, Node.js 24.24.0.
+- CPU/device suite: node tests/test.js (310 passing).
 - Serial terminal: node --test tests/serial-terminal.js (1 passing).
 - All optional native SSE/x87 suites passed on Linux with fortified libc.
-- New: 3,072 native SSE/SSE2 lane movement and interleave comparisons through
-  the long-mode decoder. Includes valid memory, distinct register and alias
-  forms, high registers, REX.W ignoring for lane width, unchanged MXCSR/EFLAGS,
-  and untouched adjacent memory bytes.
-- Guest tests verify exact m64 memory width through segment end, invalid
-  register forms, m128 alignment, and atomic restart of a split-page store.
+- New: 16 native x87 stack fault cases (8 forms, masked/unmasked invalid).
+  Compared status, TOP, tags, valid ST0 bits and all output bytes.
+  Emulator checks pending status before WAIT and vector 16 on unmasked WAIT.
+- Protected and long-mode tests include fault-before-commit on full stack
+  loads and split-page masked stores, and deferral for unmasked empty stores.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468

@@ -2015,3 +2015,48 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  }finally{x64.longInterrupt=old;}
  console.log('Long MOVLHPS alias snapshots old low half; use of invalid register forms/LOCK or unaligned UNPCKHPD faults passed');
 }
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x80010031,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.mem.writeUInt32LE(0x3003,0x2000);c.mem.writeUInt32LE(0x9003,0x301c);c.mem.writeUInt32LE(0xa003,0x3014);
+ c.mem.set([0xdb,0xe3,0xd9,0x1d,0xfe,0x5f,0,0],0x9c00);
+ c.mem.fill(0x5a,0xaffd,0xb003);
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();c.step();assert.deepEqual(fault,[14,2,0x7c02]);assert.equal(c.fxLegacy.readUInt16LE(2),0);
+ assert.equal(c.fxLegacy[4],0);assert.equal(c.mem.readUInt16LE(0xaffe),0x5a5a);
+ c.mem.writeUInt32LE(0xb003,0x3018);c.step();
+ assert.equal(c.ip,0x7c08);assert.equal(c.mem.readUInt32LE(0xaffe),0xffc00000);
+ assert.equal(c.fxLegacy.readUInt16LE(2)&0xbac1,0x0841);
+ assert.equal(c.mem[0xaffd],0x5a);assert.equal(c.mem[0xb002],0x5a);
+ console.log('Protected masked empty FSTP split page keeps IE/SF, TOP and destination unchanged on #PF, then stores indefinite passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x80010031,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.mem.writeUInt32LE(0x3003,0x2000);c.mem.writeUInt32LE(0x9003,0x301c);
+ const code=[0xdb,0xe3];for(let i=0;i<8;i++)code.push(0xd9,0xe8);
+ code.push(0xd9,0x05,0,0x50,0,0);c.mem.set(code,0x9c00);
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ for(let i=0;i<10;i++)c.step();
+ assert.deepEqual(fault,[14,0,0x7c12]);assert.equal(c.fxLegacy.readUInt16LE(2),0);
+ assert.equal(c.fxLegacy[4],0xff);
+ c.mem.writeUInt32LE(0xa003,0x3014);c.mem.writeUInt32LE(0x3f800000,0xa000);c.step();
+ assert.equal(c.fxLegacy.readUInt16LE(2)&0xbac1,0x3a41);
+ assert.equal(c.fxLegacy.readBigUInt64LE(32),0xc000000000000000n);
+ console.log('Protected full FLD translates first and records masked stack overflow only after memory access succeeds passed');
+}
+{
+ x64.cr[0]|=32;x64.cr[0]&=~12;x64.rip=0xad00n;
+ x64.reg64[3]=0x800000000000n;
+ x64.mem.writeUInt16LE(0x037e,0xae00);
+ x64.mem.set([0xdb,0xe3,0xd9,0x2d,0xf8,0,0,0,0xd9,0x1b,0xdf,0xe0,0x9b,0xdb,0xe2,0x9b],0xad00);
+ const old=x64.longInterrupt;let fault=null;x64.longInterrupt=(v,e)=>{fault=[v,e,x64.rip];};
+ try{
+  for(let i=0;i<4;i++)x64.step();
+  assert.equal(x64.reg64[0]&0xbac1n,0x80c1n);assert.equal(x64.fxLegacy[4],0);assert.equal(fault,null);
+  x64.step();assert.deepEqual(fault,[16,undefined,0xad0cn]);
+  x64.rip=0xad0dn;x64.step();fault=null;x64.step();
+  assert.equal(fault,null);assert.equal(x64.fxLegacy.readUInt16LE(2)&0xbac1,0);
+ }finally{x64.longInterrupt=old;}
+ console.log('Long unmasked empty FSTP skips memory, exposes pending status and defers #MF until FWAIT passed');
+}

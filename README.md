@@ -428,3 +428,12 @@ interleaves keep the 16-byte alignment rule for memory operands. Intel
 describes the data-transfer behavior in the
 [Software Developer’s Manual, Volume 1](https://cdrdv2-public.intel.com/843827/253665-sdm-vol-1-dec-24.pdf#page=272).
 SSE3 repeated-lane forms and new CPU feature bits are not included.
+
+### v0.35.78: x87 stack fault behavior
+
+Full-stack pushes, empty floating stores, and supported binary arithmetic
+with an empty x87 input now track the invalid-operation and stack-fault
+flags. A masked fault commits the defined indefinite value; an unmasked
+fault preserves the destination and defers the guest exception. Memory
+faults are tested before status and stack updates where a memory access
+must occur. This is partial x87 support, not full FPU/SSE/SSE2 readiness.

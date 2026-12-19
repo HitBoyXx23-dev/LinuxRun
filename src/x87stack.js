@@ -1,6 +1,7 @@
 // Restricted x87 stack and scalar arithmetic; unsupported encodings are explicit.
 const {INT,SIGN,MASK,normalize,classify,QUIET,binary,fromIEEE,toIEEE,toInteger,compare,unary}=require('./x87format');
 const x87env=require('./x87env');
+const INDEFINITE=(0xffffn<<64n)|INT|QUIET;
 const arithmetic=['add','multiply',null,null,'subtract','reverseSubtract','divide','reverseDivide'];
 function memory(op,group){
  const intWidth=op===0xdb?4:op===0xdd?8:op===0xdf?2:0;
@@ -45,22 +46,28 @@ function stack(cpu,op,modrm,mem){
       (op===0xdd&&modrm>=0xd8&&modrm<=0xdf)))return false;
  if(!cpu.fxLegacy)x87env.reset(cpu);
  const b=cpu.fxLegacy,i=modrm&7,flags=b.readUInt16LE(2),top=(flags>>>11)&7;
- const at=n=>32+n*16,tag=n=>1<<((top+n)&7);
+ const at=n=>32+n*16,tag=n=>1<<((top+n)&7),empty=n=>!(b[4]&tag(n));
  const read=n=>{
-  if(!(b[4]&tag(n)))throw Error('Unsupported x87 stack underflow');
+  if(empty(n))throw Error('Unsupported x87 stack underflow');
   return b.readBigUInt64LE(at(n))|(BigInt(b.readUInt16LE(at(n)+8))<<64n);
  };
  const write=(n,value)=>{b.writeBigUInt64LE(value&MASK,at(n));b.writeUInt16LE(Number((value>>64n)&0xffffn),at(n)+8);};
  const push=value=>{
   const next=(top+7)&7;
-  if(b[4]&(1<<next))throw Error('Unsupported x87 stack overflow');
+  if(!empty(-1)){if(x87env.stackFault(cpu,true))return;value=INDEFINITE;}
+  else b.writeUInt16LE(b.readUInt16LE(2)&~0x200,2);
   b.copyWithin(48,32,144);b.fill(0,32,48);
-  b[4]|=1<<next;b.writeUInt16LE((flags&~0x3800)|(next<<11),2);write(0,value);
+  b[4]|=1<<next;b.writeUInt16LE((b.readUInt16LE(2)&~0x3800)|(next<<11),2);write(0,value);
  };
  const pop=(count=1)=>{
   for(let n=0;n<count;n++)b[4]&=~tag(n);
   b.copyWithin(32,32+16*count,160);b.fill(0,160-16*count,160);
   b.writeUInt16LE((b.readUInt16LE(2)&~0x3800)|(((top+count)&7)<<11),2);
+ };
+ const arithmeticUnderflow=(dest,popping=false)=>{
+  if(x87env.stackFault(cpu,false))return;
+  write(dest,INDEFINITE);b[4]|=tag(dest);
+  if(popping)pop();
  };
  const compareWith=(source,spec)=>{
   const {relation,flags:exceptions}=compare(read(0),source,spec.ordered);
@@ -88,7 +95,9 @@ function stack(cpu,op,modrm,mem){
   const {width,kind}=spec;
   if(kind==='ldcw'){x87env.loadControl(cpu,Number(mem.load(width)));return true;}
   if(kind==='load'){
-   const raw=mem.load(width),value=width===10?raw:fromIEEE(raw,width);
+   const raw=mem.load(width);
+   if(!empty(-1)){push(INDEFINITE);return true;}
+   const value=width===10?raw:fromIEEE(raw,width);
    const kind=classify(value);
    if(width!==10&&kind==='snan'){
     if(x87env.record(cpu,1))return true;
@@ -99,13 +108,23 @@ function stack(cpu,op,modrm,mem){
   if(kind==='loadInt'){push(normalize(BigInt.asIntN(width*8,mem.load(width)),0));return true;}
   if(kind==='arithmetic'||kind==='compare'){
    const raw=mem.load(width);
+   if(kind==='arithmetic'&&empty(0)){arithmeticUnderflow(0);return true;}
    if(!spec.integer&&raw&((1n<<BigInt(width===4?23:52))-1n)&&
       !(raw & (width===4?0x7f800000n:0x7ff0000000000000n)))throw Error('Unsupported x87 denormal arithmetic operand');
    const source=spec.integer?normalize(BigInt.asIntN(width*8,raw),0):fromIEEE(raw,width);
    if(kind==='compare')compareWith(source,spec);else operate(0,read(0),source,spec.operation);
    return true;
   }
-  const value=read(0),cw=b.readUInt16LE(0);
+  const cw=b.readUInt16LE(0);
+  if(empty(0)&&(kind==='store'||kind==='storePop')){
+   if(cw&1){
+    const maskedValue=width===10?INDEFINITE:width===8?0xfff8000000000000n:0xffc00000n;
+    mem.store(width,maskedValue);
+   }
+   if(!x87env.stackFault(cpu,false)&&kind==='storePop')pop();
+   return true;
+  }
+  const value=read(0);
   const result=kind==='storeInt'?toInteger(value,width,spec.truncate?3:(cw>>>10)&3):
     width===10?{raw:value,flags:0,increment:false}:toIEEE(value,width,(cw>>>10)&3);
   if(result.flags&~cw)throw Error('Unsupported unmasked x87 store exception');
@@ -129,6 +148,7 @@ function stack(cpu,op,modrm,mem){
  }else{
   const dest=op===0xd8?0:i,source=op===0xd8?i:0;
   const operation=arithmetic[op!==0xd8&&group>=4?group^1:group];
+  if(empty(dest)||empty(source)){arithmeticUnderflow(dest,op===0xde);return true;}
   if(operate(dest,read(dest),read(source),operation)&&op===0xde)pop();
  }
  return true;

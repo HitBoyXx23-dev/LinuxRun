@@ -124,3 +124,9 @@ jobs:
         run: |
           cc -O2 -msse2 -mno-avx -Wall -Wextra -Werror tests/sse-lane-oracle.c -o "$RUNNER_TEMP/sse-lane-oracle"
           "$RUNNER_TEMP/sse-lane-oracle" | node tests/sse-lane-diff.js
+      - name: Compare masked and deferred x87 stack faults with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/x87-stack-fault-oracle.c -o "$RUNNER_TEMP/x87-stack-fault-oracle"
+          "$RUNNER_TEMP/x87-stack-fault-oracle" | node tests/x87-stack-fault-diff.js

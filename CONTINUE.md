@@ -558,3 +558,15 @@ retry for split m64 stores. The 3,072 native oracle comparisons cover all
 valid destination/source combinations, exact output bytes and flags.
 Next: C4/C5 insert/extract, packed integer arithmetic, and x87/FX state
 convergence. Exact Arch live shell, installation and reboot remain open.
+
+## v0.35.78
+
+Adds architectural x87 stack-fault behavior for supported pushes when
+full, floating stores from an empty ST0 (m32/m64/m80), and binary arithmetic
+with an empty source or destination. Native FXSAVE/FNSTSW comparisons cover
+TOP, tags, indefinite, suppression of unmasked writes, and deferred WAIT.
+Tests also cover masked store and push memory-fault order. Empty operands
+in compare, unary, x87 register moves and integer stores still require
+dedicated implementation; empty-register dormant payloads are not modeled.
+Next: compare/unary/integer store stack faults and format/state correctness.
+No feature-bit changes. Exact Arch shell, installation and reboot remain open.

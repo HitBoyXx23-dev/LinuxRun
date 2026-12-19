@@ -20,6 +20,15 @@ exports.noWait=(op,m)=>(op===0xdb&&(m===0xe2||m===0xe3))||
 exports.clear=cpu=>{
  if(cpu.fxLegacy)cpu.fxLegacy.writeUInt16LE(exports.word(cpu,false)&~0x80ff,2);
 };
+// Stack faults are invalid-operation events carrying SF and the overflow
+// direction in C1. The caller commits masked destinations or TOP only after
+// any required operand access; unmasked faults remain pending until WAIT.
+exports.stackFault=({fxLegacy},overflow)=>{
+ const unmasked=!(fxLegacy.readUInt16LE(0)&1);
+ const sw=(fxLegacy.readUInt16LE(2)&~0x200)|0x41|(overflow?0x200:0)|(unmasked?0x8080:0);
+ fxLegacy.writeUInt16LE(sw,2);
+ return unmasked;
+};
 // Initial deferred exception support is limited to pre-computation invalid
 // and zero divide. No destination or pop is committed for either.
 exports.record=({fxLegacy},flags)=>{
