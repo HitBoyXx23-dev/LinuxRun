@@ -45,15 +45,20 @@ if(!override&&!rep&&mmx.supported(ext)){
  mmx.run(this,ext,x?.r,x?.rm,bus);return;
 }
 xmmOps.checkDataPackPrefixes(ext,override,rep,locked);
-xmmOps.checkLanePrefixes(ext,locked);
+if(ext===0xae){
+ const ip=this.ip,m=fetch();
+ if(xmmOps.isFence(m)){xmmOps.checkFence(override,rep,locked);return;}
+ this.ip=ip;
+}
+xmmOps.checkLanePrefixes(ext,locked,rep);
 if(override&&xmmOps.immediateShift(ext)){
  xmmOps.checkShiftPrefixes(rep,locked);
  return xmmOps.runImmediateShift(this,ext,fetch(),false,fetch);
 }
 if(locked&&ext!==0xc7)throw Error('Unsupported protected LOCK operation');if(xmmOps.supported(ext,override,rep)){
  const x=decode(xmmOps.size(ext,rep,override)),mem=!!x.address,store=xmmOps.isStore(ext,rep,override);
- xmmOps.checkOperand(ext,rep,override,mem);
  const control=xmmOps.immediate(ext)?fetch():0;
+ xmmOps.checkOperand(ext,rep,override,mem);
  xmmOps.run(this,{ext,override,rep,control,reg:x.r,rm:x.rm,mem,linear:mem?x.address(store):0,
   location:(i,write)=>this.translate(x.address(write)+i,write)});return;
 }

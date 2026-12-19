@@ -1,6 +1,6 @@
 # LinuxRun
 
-LinuxRun v0.35.83 is a preview of an original Node.js x86 emulator. It
+LinuxRun v0.35.84 is a preview of an original Node.js x86 emulator. It
 does not run a separate emulator behind the CLI. Install Node.js 22 or
 newer; on Windows, you can drop an ISO onto `run.bat` or start it from a
 terminal. Ubuntu and Windows run the CPU regressions; an Arch guest
@@ -503,3 +503,11 @@ pairwise multiply-add, and sums of absolute differences. They preserve
 integer flags and MXCSR. The decoder checks the mandatory prefix,
 device availability and 16-byte memory alignment before committing a
 destination. The exact Arch ISO still does not reach a shell.
+
+### v0.35.84: SSE word lanes, non-temporal stores, and fences
+
+PINSRW and PEXTRW now support exact word lanes and the proper general
+register widths. MOVNTPS, MOVNTPD, and MOVNTDQ write one aligned 16-byte
+value. Canonical LFENCE, MFENCE, and SFENCE are accepted by the
+synchronous single-CPU memory model; this does not emulate caches or
+timing. The exact Arch ISO still does not reach a shell.

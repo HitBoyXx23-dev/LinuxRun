@@ -49,7 +49,12 @@ if(!override&&!rep&&q===0x77){
  mmx.run(this,q);return;
 }
 xmmOps.checkDataPackPrefixes(q,override,rep,lock);
-xmmOps.checkLanePrefixes(q,lock);
+if(q===0xae){
+ const ip=this.rip,m=fetch();
+ if(xmmOps.isFence(m)){xmmOps.checkFence(override,rep,lock);return;}
+ this.rip=ip;
+}
+xmmOps.checkLanePrefixes(q,lock,rep);
 if(override&&xmmOps.immediateShift(q)){
  xmmOps.checkShiftPrefixes(rep,lock);
  return xmmOps.runImmediateShift(this,q,fetch(),!!(rex&1),fetch);
@@ -59,9 +64,8 @@ const xmm=xmmOps.supported(q,override,rep);if(rep&&!xmm)throw Error("Unsupported
 if([0x00,0x02,0x08,0x0a,0x10,0x12,0x18,0x1a,0x20,0x22,0x28,0x2a,0x30,0x32,0x38,0x3a,0x80,0x84,0x86,0x87,0x88,0x8a,0xc6,0x89,0x8b,0x8d,0x01,0x03,0x29,0x2b,0x31,0x33,0x39,0x3b,0x85,0xc7,0x83,0x81,0x09,0x0b,0x21,0x23,0x11,0x13,0x19,0x1b,0xf7,0xc1,0xd1,0xd3,0xff,0x63].includes(op)){
 const m=fetch(),mode=m>>6,rm=m&7,a=rm+(rex&1?8:0),b=((m>>3)&7)+(rex&4?8:0);let base=0n,disp=0n,ripRelative=false;
 if(lock&&!mmx.supported(ext)&&(mode===3||([0x80,0x81,0x83].includes(op)&&((m>>3)&7)===7)||(op===0xff&&((m>>3)&7)>1)||(op===0xf7&&![2,3].includes((m>>3)&7))||(ext===0xba&&((m>>3)&7)<5)))throw Error("Invalid LOCK operand");
-xmmOps.checkOperand(ext,rep,override,mode!==3);
 if(mode!==3){if(rm===4){const sib=fetch(),idx=(sib>>3)&7,br=sib&7;if(idx!==4||(rex&2))base+=r[idx+(rex&2?8:0)]<<BigInt(sib>>6);if(mode===0&&br===5)disp=BigInt.asIntN(32,imm(4));else base+=r[br+(rex&1?8:0)];}else if(mode===0&&rm===5){ripRelative=true;disp=BigInt.asIntN(32,imm(4));}else base=r[a];if(mode===1)disp+=BigInt.asIntN(8,imm(1));if(mode===2)disp+=BigInt.asIntN(32,imm(4));}
-let immediate;if(ext===0xba||xmmOps.immediate(ext))immediate=imm(1);if(op===0xc6||op===0x80)immediate=imm(1);if(op===0xc1)immediate=imm(1);if(op===0xf7&&((m>>3)&7)===0)immediate=BigInt.asIntN(32,imm(4));if(op===0xc7||op===0x83||op===0x81)immediate=BigInt.asIntN(op===0x83?8:bits===16?16:32,imm(op===0x83?1:bits===16?2:4));const effective=u(base+disp+(ripRelative?this.rip:0n));const address=u(effective+(segment&&op!==0x8d?this.readMSR(segment===0x64?0xc0000100:0xc0000101):0n));
+let immediate;if(ext===0xba||xmmOps.immediate(ext))immediate=imm(1);if(op===0xc6||op===0x80)immediate=imm(1);if(op===0xc1)immediate=imm(1);if(op===0xf7&&((m>>3)&7)===0)immediate=BigInt.asIntN(32,imm(4));if(op===0xc7||op===0x83||op===0x81)immediate=BigInt.asIntN(op===0x83?8:bits===16?16:32,imm(op===0x83?1:bits===16?2:4));xmmOps.checkOperand(ext,rep,override,mode!==3);const effective=u(base+disp+(ripRelative?this.rip:0n));const address=u(effective+(segment&&op!==0x8d?this.readMSR(segment===0x64?0xc0000100:0xc0000101):0n));
 const read=()=>{if(mode===3)return get(a);let v=0n;for(let i=0;i<bits/8;i++)v|=BigInt(this.mem[this.translate64(u(address+BigInt(i)))])<<BigInt(i*8);return v};
 const write=v=>{if(mode===3)return put(a,v);const ps=Array.from({length:bits/8},(_,i)=>this.translate64(u(address+BigInt(i)),true));ps.forEach((p,i)=>this.mem[p]=Number((v>>BigInt(i*8))&255n));};
 if(!override&&!rep&&mmx.supported(ext)){

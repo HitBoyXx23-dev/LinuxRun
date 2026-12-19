@@ -16,7 +16,12 @@ module.exports=CPU=>{
   }
   const ext=op===0x0f?this.byte():-1;
   xmmOps.checkDataPackPrefixes(ext,override,rep,locked);
-  xmmOps.checkLanePrefixes(ext,locked);
+  if(ext===0xae){
+   const ip=this.ip,m=this.byte();
+   if(xmmOps.isFence(m)){xmmOps.checkFence(override,rep,locked);return;}
+   this.ip=ip;
+  }
+  xmmOps.checkLanePrefixes(ext,locked,rep);
   if(override&&xmmOps.immediateShift(ext)){
    xmmOps.checkShiftPrefixes(rep,locked);
    return xmmOps.runImmediateShift(this,ext,this.byte(),false,()=>this.byte());
@@ -30,7 +35,6 @@ module.exports=CPU=>{
   const simd=xmmOps.supported(ext,override,rep);
   if(!simd&&!mm&&((ext!==0xc7&&ext!==0xae)||override||rep)){this.ip=start;return prior.call(this);}
   const m=this.byte(),mode=m>>>6,rm=m&7,sub=(m>>>3)&7;
-  if(simd)xmmOps.checkOperand(ext,rep,override,mode!==3);
   if(simd&&locked)throw Object.assign(Error('LOCK is invalid for SSE'),{guestSimd:6});
   if(!simd&&!mm&&(mode===3||(ext===0xc7?sub!==1:sub>3||locked)))throw Error('Invalid real-mode 0F '+ext.toString(16)+' operand');
   let ea;
@@ -51,6 +55,7 @@ module.exports=CPU=>{
   if(simd){
    const size=xmmOps.size(ext,rep,override);
    const control=xmmOps.immediate(ext)?this.byte():0;
+   xmmOps.checkOperand(ext,rep,override,mode!==3);
    if(ea)check32(ea.off,size);
    xmmOps.run(this,{ext,override,rep,control,reg:sub,rm,mem:!!ea,linear:ea?this.addr(ea.seg,ea.off):0,
     location:i=>this.addr(ea.seg,ea.off+i)});

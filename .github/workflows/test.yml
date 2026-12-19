@@ -17,6 +17,7 @@ jobs:
       - run: node tests/x87-register-guest.js
       - run: node tests/x87-legacy-faults.js
       - run: node tests/sse-integer-faults.js
+      - run: node tests/sse-word-stream-faults.js
       - run: node --test tests/serial-terminal.js
       - name: Compare SSE square roots with native x86-64
         if: runner.os == 'Linux' && runner.arch == 'X64'
@@ -168,3 +169,9 @@ jobs:
         run: |
           cc -O2 -msse2 -mno-avx -Wall -Wextra -Werror tests/sse-integer-oracle.c -o "$RUNNER_TEMP/sse-integer-oracle"
           "$RUNNER_TEMP/sse-integer-oracle" | node tests/sse-integer-diff.js
+      - name: Compare word-lane transfers and non-temporal stores with native x86-64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          cc -O2 -msse2 -mno-avx -Wall -Wextra -Werror tests/sse-word-stream-oracle.c -o "$RUNNER_TEMP/sse-word-stream-oracle"
+          "$RUNNER_TEMP/sse-word-stream-oracle" | node tests/sse-word-stream-diff.js

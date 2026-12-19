@@ -634,3 +634,14 @@ zeroing. The previous legacy x87 oracle now respects the host CPUID
 flag for deprecated FCS/FDS selector fields: verify those fields are
 zero on such hosts and independently verify the legacy guest
 round-trips them. No change to guest CPUID or legacy-selector semantics.
+
+## v0.35.84
+
+Adds XMM PINSRW/PEXTRW, NP MOVNTPS, 66 MOVNTPD and 66 MOVNTDQ.
+The native differential suite covers all 256 immediates, exact m16
+loads including split-page retry, full zero extension for PEXTRW, REX
+XMM/GPRs, exact aligned m128 byte stores and canonical fences.
+Portable tests cover invalid destination forms, write/read/format
+faults, CR0.TS and preserved flags and MXCSR. Only the canonical
+0F AE E8/F0/F8 fences are handled, and no cache/timing implementation
+or other fence encodings are inferred. No FPU/SSE/SSE2 CPUID bits added.

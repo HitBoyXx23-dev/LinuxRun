@@ -1,14 +1,13 @@
-LinuxRun 0.35.83 preview. Linux x86-64, Node.js 24.24.0.
+LinuxRun 0.35.84 preview. Linux x86-64, Node.js 24.24.0.
 - CPU/device suite: node tests/test.js (313 passing messages).
 - Serial terminal: node --test tests/serial-terminal.js (1 passing).
 - All optional native SSE/x87 suites passed locally with fortified libc.
-- New: 4,160 native SSE2 integer outputs across 16 forms; includes
-  signed/unsigned saturation, average rounding, aliasing, REX, full
-  m128 data, signed multiply-add wrap and independent PSADBW halves.
-- New guest fault matrix checks precise #UD, #NM, #GP and #PF with
-  the destination, integer flags and MXCSR unchanged.
-- The legacy x87 oracle models host CPUID FCS/FDS deprecation to
-  distinguish a hardware selector policy from the guest's legacy policy.
+- New: 896 native word-lane and non-temporal store comparisons. Tests
+  cover all 256 PINSRW/PEXTRW immediates, exact m16 and GPR reads,
+  REX XMM/GPRs, full destination extension, and guarded m128 writes.
+- Portable cases check #UD/#NM/#GP/#PF and restart on a split m16 load;
+  canonical LFENCE/MFENCE/SFENCE preserve flags, registers and MXCSR.
+  Noncanonical aliases and CPU cache/timing models are not included.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468
