@@ -13,11 +13,38 @@ const {rdtsc}=require('./cpuinfo');
 // Initial ring-zero protected-mode interpreter, flat or based segments, no paging.
 module.exports=CPU=>{
 const old=CPU.prototype.step,stringIO=require('./stringio'),portIO=require('./io');
-CPU.prototype.descriptor=function(sel){const t=this.gdtr,off=sel&0xfff8;if(!t||sel&4||!off||off+7>t.limit||false)throw Error('Invalid GDT selector');const a=0,b=Buffer.alloc(8);for(let i=0;i<8;i++)b[i]=this.linearRead(t.base+off+i,1,false,false);const access=b[a+5],flags=b[a+6];if(!(access&128)||!(access&16)||(access&96))throw Error('Unsupported segment access');let limit=b.readUInt16LE(a)|((flags&15)<<16);if(flags&128)limit=limit*4096+4095;return {base:(b.readUInt16LE(a+2)|(b[a+4]<<16)|(b[a+7]<<24))>>>0,limit,wide:!!(flags&64),long:!!(flags&32),code:!!(access&8),writable:!!(access&2),expandDown:!(access&8)&&!!(access&4)};};
+CPU.prototype.descriptor=function(sel,dataRegister=null){const t=this.gdtr,off=sel&0xfff8;if(!t||sel&4||!off||off+7>t.limit||false)throw Error('Invalid GDT selector');const a=0,b=Buffer.alloc(8);for(let i=0;i<8;i++)b[i]=this.linearRead(t.base+off+i,1,false,false);const access=b[a+5],flags=b[a+6];if(!(access&128)||!(access&16))throw Error('Unsupported segment access');
+ const dpl=(access>>>5)&3,cpl=this.cs&3,rpl=sel&3;
+ if(dataRegister===null){if(dpl!==0)throw Error('Unsupported segment access');}
+ else if((access&8)||(dataRegister==='ss'?(dpl!==cpl||rpl!==cpl||!(access&2)):Math.max(cpl,rpl)>dpl))
+  throw Error('Invalid data segment privilege');let limit=b.readUInt16LE(a)|((flags&15)<<16);if(flags&128)limit=limit*4096+4095;return {base:(b.readUInt16LE(a+2)|(b[a+4]<<16)|(b[a+7]<<24))>>>0,limit,wide:!!(flags&64),long:!!(flags&32),code:!!(access&8),writable:!!(access&2),expandDown:!(access&8)&&!!(access&4)};};
 CPU.prototype.step=function(){if(!(this.cr?.[0]&1))return old.call(this);const fetch=()=>{const s=this.protectedCS;const a=s?s.base+this.ip:(this.cs<<4)+this.ip;if((s&&this.ip>s.limit))throw Error('Code segment bounds');this.ip=(this.ip+1)>>>0;return this.linearRead(a,1,true)};const imm=n=>{let v=0;for(let i=0;i<n;i++)v|=fetch()<<(i*8);return v>>>0};const start=this.ip;let n=this.protectedCS?.wide?4:2;let op=fetch(),rep=false,override=false,addrOverride=false,segOverride=null,locked=false;const prefixes={38:"es",46:"cs",54:"ss",62:"ds",100:"fs",101:"gs"};let prefixCount=0;while(op===0xf0||op===0x66||op===0x67||op===0xf3||op===0xf2||prefixes[op]){if(++prefixCount>=15)throw Error("Too many prefixes");if(op===0xf0)locked=true;else if(op===0x66)override=true;else if(op===0x67)addrOverride=true;else if(op===0xf3||op===0xf2)rep=op;else segOverride=prefixes[op];op=fetch()}const addrWide=!!this.protectedCS?.wide!==addrOverride;if(override)n=6-n;if(locked&&(op!==0x0f||rep)){if(op===0x0f)xmmOps.checkLanePrefixes(fetch(),locked,rep,override);throw Error('Unsupported protected LOCK operation');}if(stringIO(this,op,n,rep,start,32,addrWide?32:16,segOverride||"ds"))return;if(op===0xea){const off=imm(n),sel=imm(2),d=this.descriptor(sel);if(d.long){if(!this.longActive()||d.wide||!d.code)throw Error('Invalid long code segment');this.enter64(off,sel,d);return;}if(!d.code||off>d.limit)throw Error('Invalid code segment');this.cs=sel;this.protectedCS=d;this.ip=off;return}if(!this.protectedCS)throw Error('Protected mode requires far jump');const reg=(i)=>n===4?this.wide[i]:this.r[i];const put=(i,v)=>{if(n===4)this.wide[i]=v;else this.r[i]=v};
 const address=(seg,off,size,write=false)=>{const d=seg==='cs'?this.protectedCS:this.protectedSegments?.[seg];if(!d||(d.code&&(write||!d.writable))||d.expandDown||(write&&!d.writable)||off+size-1>d.limit)throw Error('Invalid protected '+seg+' access');return d.base+off};
 // 32-bit ModR/M and SIB effective addresses (default address size only).
 const decode=(width=n,stackAfterPop)=>{const m=fetch(),mode=m>>>6,r=(m>>>3)&7,rm=m&7;if(mode===3)return {r,rm,get:()=>width===1?this.get8(rm):width===2?this.r[rm]:this.wide[rm],set:v=>width===1?this.set8(rm,v):width===2?this.r[rm]=v:this.wide[rm]=v};let off=0,seg='ds',base=rm;if(!addrWide){const pairs=[[3,6],[3,7],[5,6],[5,7],[6],[7],[5],[3]];if(mode===0&&rm===6)off=imm(2);else{off=pairs[rm].reduce((a,i)=>a+this.r[i],0);if(pairs[rm].includes(5))seg='ss';}if(mode===1)off+=(imm(1)<<24)>>24;if(mode===2)off+=imm(2);off&=65535;seg=segOverride||seg;return {r,off,address:(write=false,delta=0)=>address(seg,(off+delta)&65535,width,write),get:()=>this.linearRead(address(seg,off,width),width),set:v=>this.linearWrite(address(seg,off,width,true),width,v)};}if(rm===4){const sib=fetch(),idx=(sib>>>3)&7;base=sib&7;if(idx!==4)off=this.wide[idx]*2**(sib>>>6);}if(mode===0&&base===5)off+=imm(4);else{off+=base===4&&stackAfterPop!==undefined?stackAfterPop:this.wide[base];if(base===4||base===5)seg='ss';}if(mode===1)off+=(imm(1)<<24)>>24;if(mode===2)off+=imm(4);off>>>=0;seg=segOverride||seg;return {r,off,address:(write=false,delta=0)=>address(seg,(off+delta)>>>0,width,write),get:()=>this.linearRead(address(seg,off,width),width),set:v=>this.linearWrite(address(seg,off,width,true),width,v)};};
+const loadDataSegment=(seg,sel)=>{
+ let d=null;
+ if(seg==='ss'||(sel&0xfffc)!==0){
+  d=this.descriptor(sel,seg);
+  if(d.code||d.expandDown||(seg==='ss'&&!d.writable))throw Error('Invalid data segment');
+ }
+ this.protectedSegments??={};this.protectedSegments[seg]=d;this[seg]=sel;
+ if(seg==='ss')this.irqShadow=true;
+};
+const segmentStack=(seg,pop)=>{
+ const ss=this.protectedSegments?.ss;
+ if(!ss?.writable||ss.expandDown)throw Object.assign(Error('Invalid segment stack'),{guestSimd:12,errorCode:0});
+ const sp=ss.wide?this.wide[4]:this.r[4],off=pop?sp:ss.wide?(sp-n)>>>0:(sp-n)&65535;
+ // Use the documented 16-bit segment push store in a 32-bit slot.
+ const width=pop?n:2;
+ if(off+width-1>ss.limit)throw Object.assign(Error('Segment stack bounds'),{guestSimd:12,errorCode:0});
+ if(pop)loadDataSegment(seg,this.linearRead(ss.base+off,width)&65535);
+ else this.linearWrite(ss.base+off,width,this[seg]??0);
+ const next=pop?off+n:off;
+ if(ss.wide)this.wide[4]=next>>>0;else this.r[4]=next&65535;
+};
+const stackSegment={0x06:'es',0x07:'es',0x0e:'cs',0x16:'ss',0x17:'ss',0x1e:'ds',0x1f:'ds'};
+if(!rep&&!locked&&stackSegment[op]){segmentStack(stackSegment[op],!!(op&1));return;}
 const alu=(k,a,b,width=n)=>{const max=width===4?0xffffffff:width===2?65535:255,sign=width===4?0x80000000:width===2?0x8000:0x80;let raw,sub=false,logic=false;switch(k){case 0:raw=a+b;break;case 1:raw=a|b;logic=true;break;case 2:raw=a+b+ +!!this.cf;break;case 3:raw=a-b- +!!this.cf;sub=true;break;case 4:raw=a&b;logic=true;break;case 5:case 7:raw=a-b;sub=true;break;case 6:raw=a^b;logic=true;break;default:throw Error('Unsupported protected ALU group');}const v=width===4?raw>>>0:raw&max;this.cf=!logic&&(raw<0||raw>max);this.of=!logic&&!!((sub?a^b:~(a^b))&(a^v)&sign);this.af=!logic&&!!((a^b^v)&16);this.z=v===0;this.sf=!!(v&sign);let q=v&255;q^=q>>4;q^=q>>2;q^=q>>1;this.pf=!(q&1);return v;};
 if([0xa4,0xa5,0xa6,0xa7,0xaa,0xab,0xac,0xad,0xae,0xaf].includes(op)){
  const w=op&1?n:1, get=i=>addrWide?this.wide[i]:this.r[i], set=(i,v)=>{if(addrWide)this.wide[i]=v;else this.r[i]=v;};
@@ -39,6 +66,8 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
  this.cf=this.of=full!==v;
 };
 if(op===0x0f){const ext=fetch();
+ if(!rep&&!locked&&[0xa0,0xa1,0xa8,0xa9].includes(ext)){segmentStack((ext&8)?'gs':'fs',!!(ext&1));return;}
+
 if(ext===0xf7&&(override||rep||locked)){
  const m=fetch();stream.maskForm(override,rep,locked,m);
  const seg=segOverride||'ds',off=addrWide?this.wide[7]:this.r[7];
@@ -71,14 +100,15 @@ if(override&&xmmOps.immediateShift(ext)){
  xmmOps.checkShiftPrefixes(rep,locked);
  return xmmOps.runImmediateShift(this,ext,fetch(),false,fetch);
 }
-if(locked&&ext!==0xc7)throw Error('Unsupported protected LOCK operation');if(xmmOps.supported(ext,override,rep)){
+if(locked&&![0xc7,0xa3,0xab,0xb3,0xbb,0xba,0xb0,0xb1].includes(ext))throw Error('Unsupported protected LOCK operation');if(xmmOps.supported(ext,override,rep)){
  const x=decode(xmmOps.size(ext,rep,override)),mem=!!x.address,store=xmmOps.isStore(ext,rep,override);
  const control=xmmOps.immediate(ext)?fetch():0;
  xmmOps.checkOperand(ext,rep,override,mem);
  xmmOps.run(this,{ext,override,rep,control,reg:x.r,rm:x.rm,mem,linear:mem?x.address(store):0,
   location:(i,write)=>this.translate(x.address(write)+i,write)});return;
 }
-if(rep)throw Error('Unsupported REP extended opcode');
+// Without BMI1/LZCNT, the canonical F3 count encodings execute BSF/BSR.
+if(rep&&!(rep===0xf3&&(ext===0xbc||ext===0xbd)))throw Error('Unsupported REP extended opcode');
 if(ext===0xae){
  if(override||rep)throw Error('Unsupported FX state prefix');
  const x=decode(1),sub=x.r;
@@ -110,7 +140,15 @@ if(ext===0xae){
  this.taskRegister={selector:value,base,limit};
  return;
 }if(ext===1){
- const operand=decode(6);
+ const cursor=this.ip,m=fetch();this.ip=cursor;
+ const operand=decode(((m>>>3)&7)===7?1:6);
+ if(operand.r===7){
+  if(!operand.address)throw Object.assign(Error('INVLPG requires a memory operand'),{guestSimd:6});
+  if(this.cs&3)throw Object.assign(Error('INVLPG requires CPL 0'),{guestSimd:13,errorCode:0});
+  operand.address(false); // Validate segmentation without touching the addressed page.
+  // The page walker performs a fresh translation on every access; no TLB to evict.
+  return;
+ }
  if(![2,3].includes(operand.r)||(this.cs&3)!==0||!operand.address)throw Error('Unsupported protected table load');
  const p=operand.address(false),limit=this.linearRead(p,2);
  const base=n===2?(this.linearRead(p+2,4)&0x00ffffff):this.linearRead(p+2,4)>>>0;
@@ -136,19 +174,61 @@ if(ext>=0x90&&ext<=0x9f){
  x.set(v);
  return;
 }
-if(ext===0xa3){
- const x=decode(),bits=n*8,value=reg(x.r);
- const index=n===4?value|0:(value<<16)>>16;
- const bit=index&(bits-1);
- const operand=x.address?this.linearRead(x.address(false,Math.floor(index/bits)*n),n):x.get();
- this.cf=!!((operand>>>bit)&1);
- return;
+if(ext===0xb0||ext===0xb1){
+ const width=ext===0xb0?1:n,x=decode(width);
+ if(locked&&!x.address)throw Object.assign(Error('LOCK CMPXCHG requires memory'),{guestSimd:6});
+ const acc=width===1?this.get8(0):reg(0),src=width===1?this.get8(x.r):reg(x.r);
+ let dst,addresses;
+ if(x.address){
+  const a=x.address(true);
+  addresses=Array.from({length:width},(_,i)=>this.translate(a+i,true));
+  dst=0;for(let i=0;i<width;i++)dst|=this.mem[addresses[i]]<<(8*i);
+  dst>>>=0;
+ }else dst=x.get();
+ if(acc===dst){
+  if(addresses){for(let i=0;i<width;i++)this.mem[addresses[i]]=(src>>>(i*8))&255;}
+  else x.set(src);
+ }else if(width===1)this.set8(0,dst);else put(0,dst);
+ alu(7,acc,dst,width);return;
 }
-if(ext===0xba){
- const x=decode();
- if(x.r!==4)throw Error('Unsupported protected immediate bit operation');
- const bit=imm(1)&(n*8-1);
- this.cf=!!((x.get()>>>bit)&1);
+if([0xa3,0xab,0xb3,0xbb,0xba].includes(ext)){
+ const x=decode(),bits=n*8,group=ext===0xba?x.r:{0xa3:4,0xab:5,0xb3:6,0xbb:7}[ext];
+ if(group<4||(locked&&(group===4||!x.address)))
+  throw Object.assign(Error('Invalid protected bit-test encoding'),{guestSimd:6});
+ const value=ext===0xba?imm(1):reg(x.r);
+ const index=ext===0xba?value:n===4?value|0:(value<<16)>>16;
+ const bit=index&(bits-1),flag=1<<bit,write=group!==4;
+ const offset=ext===0xba?0:Math.floor(index/bits)*n;
+ let operand,physical;
+ if(x.address){
+  const addr=x.address(write,offset);
+  if(write){
+   // A memory RMW checks every byte with write access first; a denied
+   // operation cannot publish destination bytes or the previous bit in CF.
+   physical=Array.from({length:n},(_,i)=>this.translate(addr+i,true));
+   operand=0;for(let i=0;i<n;i++)operand|=this.mem[physical[i]]<<(8*i);
+  }else operand=this.linearRead(addr,n);
+ }else operand=x.get();
+ if(write){
+  const result=group===5?operand|flag:group===6?operand&~flag:operand^flag;
+  if(physical){for(let i=0;i<n;i++)this.mem[physical[i]]=(result>>>(i*8))&255;}
+  else x.set(n===4?result>>>0:result&65535);
+ }
+ this.cf=!!(operand&flag);return;
+}
+if(ext===0x21||ext===0x23){
+ const m=fetch(),r=m&7;let d=(m>>>3)&7;
+ if(m<0xc0||((d===4||d===5)&&(this.cr[4]&8)))
+  throw Object.assign(Error('Invalid debug register move'),{guestSimd:6});
+ if(this.cs&3)throw Object.assign(Error('Debug register move requires CPL 0'),{guestSimd:13,errorCode:0});
+ if(d===4||d===5)d+=2;
+ const dr=this.debugRegisters??=new Uint32Array([0,0,0,0,0,0,0xffff0ff0,0x400]);
+ if(ext===0x21)this.wide[r]=dr[d];
+ else{
+  const v=this.wide[r];
+  if(d===7&&(v&0x20ff))throw Error('Enabled hardware breakpoints and debug traps are not implemented');
+  dr[d]=d===6?((v&0xf00f)|0xffff0ff0)>>>0:d===7?((v&0xffff0300)|0x400)>>>0:v;
+ }
  return;
 }
 if(ext===0xa2){this.cpuid();return;}if(ext===0x31){if((this.cs&3)&&(this.cr[4]&4)){this.ip=start;this.protectedInterrupt(13,0);return;}[this.wide[0],this.wide[2]]=rdtsc(this);return;}if(ext===0xbc||ext===0xbd){
@@ -190,6 +270,16 @@ if(op===0x80){const x=decode(1),value=imm(1),v=alu(x.r,x.get(),value,1);if(x.r!=
 if([0x01,0x03,0x09,0x0b,0x11,0x13,0x19,0x1b,0x21,0x23,0x29,0x2b,0x31,0x33,0x39,0x3b].includes(op)){const x=decode(),rev=!!(op&2),k=op>>>3,v=alu(k,rev?reg(x.r):x.get(),rev?x.get():reg(x.r));if(k!==7){if(rev)put(x.r,v);else x.set(v);}return;}
 if([0xc0,0xc1,0xd0,0xd1,0xd2,0xd3].includes(op)){
  const width=op&1?n:1,x=decode(width),count=(op<=0xc1?imm(1):op<=0xd1?1:this.get8(1))&31;
+ if(x.r===0||x.r===1){
+  if(!count)return;
+  const size=width*8,w=BigInt(size),k=BigInt(count%size),a=BigInt(x.get());
+  const v=BigInt.asUintN(size,k===0n?a:x.r===0?(a<<k)|(a>>(w-k)):(a>>k)|(a<<(w-k)));
+  x.set(Number(v));
+  const msb=!!(v&(1n<<(w-1n)));
+  this.cf=x.r===0?!!(v&1n):msb;
+  if(count===1)this.of=x.r===0?msb!==this.cf:msb!==!!(v&(1n<<(w-2n)));
+  return;
+ }
  if(![4,5,7].includes(x.r))throw Error('Unsupported protected shift group');
  if(!count)return;
  const sign=width===4?0x80000000:width===2?0x8000:0x80,mask=width===4?0xffffffff:width===2?0xffff:0xff;
@@ -241,11 +331,15 @@ if(op===0xf6||op===0xf7){
  if(x.r===0){const mask=imm(width);alu(4,x.get(),mask,width);}
  else if(x.r===2)x.set(~x.get());
  else if(x.r===3)x.set(alu(5,0,x.get(),width));
- else if(x.r===4&&width>=2){
-  const bits=BigInt(width*8),product=BigInt(reg(0))*BigInt(x.get());
-  put(0,Number(product&((1n<<bits)-1n)));
-  put(2,Number(product>>bits));
-  this.cf=this.of=(product>>bits)!==0n;
+ else if(x.r===4||x.r===5){
+  const size=width*8,bits=BigInt(size),signed=x.r===5;
+  const input=width===1?this.get8(0):reg(0),src=x.get();
+  const left=signed?BigInt.asIntN(size,BigInt(input)):BigInt(input);
+  const right=signed?BigInt.asIntN(size,BigInt(src)):BigInt(src);
+  const product=left*right;
+  if(width===1)this.r[0]=Number(BigInt.asUintN(16,product));
+  else{put(0,Number(BigInt.asUintN(size,product)));put(2,Number(BigInt.asUintN(size,product>>bits)));}
+  this.cf=this.of=product!==(signed?BigInt.asIntN(size,product):BigInt.asUintN(size,product));
  }
  else if((x.r===6||x.r===7)&&width>=2){
   const bits=BigInt(width*8),signed=x.r===7,raw=(BigInt(reg(2))<<bits)|BigInt(reg(0));
@@ -266,6 +360,14 @@ if(op===0xa8){alu(4,this.get8(0),imm(1),1);return;}
 if([0x05,0x0d,0x15,0x1d,0x25,0x2d,0x35,0x3d,0xa9].includes(op)){const k=op===0xa9?4:op>>>3,v=alu(k,reg(0),imm(n));if(k!==7&&op!==0xa9)put(0,v);return;}
 if(op===0x81||op===0x83){const x=decode();let b=imm(op===0x81?n:1);if(op===0x83)b=n===4?((b<<24)>>24)>>>0:((b<<24)>>24)&65535;const v=alu(x.r,x.get(),b);if(x.r!==7)x.set(v);return;}
 if(op>=0x70&&op<=0x7f){const v=(imm(1)<<24)>>24,f=[!!this.of,!!this.cf,!!this.z,!!(this.cf||this.z),!!this.sf,!!this.pf,!!this.sf!==!!this.of,!!this.z||!!this.sf!==!!this.of];if(f[(op&15)>>1]!==!!(op&1))this.ip=(this.ip+v)>>>0;return;}
+if(op===0xc9){
+ const ss=this.protectedSegments?.ss,off=ss?.wide?this.wide[5]:this.r[5];
+ if(!ss||!ss.writable||ss.expandDown||off+n-1>ss.limit)
+  throw Object.assign(Error('LEAVE stack segment bounds'),{guestSimd:12,errorCode:0});
+ const value=this.linearRead(ss.base+off,n);
+ if(ss.wide)this.wide[4]=(off+n)>>>0;else this.r[4]=(off+n)&65535;
+ put(5,value);return;
+}
 const stack=(pop,v)=>{const d=this.protectedSegments?.ss;if(!d)throw Error('Stack segment not loaded');const sp=d.wide?this.wide[4]:this.r[4];const off=pop?sp:d.wide?(sp-n)>>>0:(sp-n)&65535;const a=address('ss',off,n,!pop);if(pop)v=this.linearRead(a,n);else this.linearWrite(a,n,v);const next=pop?off+n:off;if(d.wide)this.wide[4]=next;else this.r[4]=next;return v};
 if(op===0x9c||op===0x9d){
  if((this.cs&3)!==0)throw Error('Protected flags stack is implemented only at ring zero');
@@ -276,7 +378,7 @@ if(op===0x9c||op===0x9d){
  }
  return;
 }
-if(op===0x8e||op===0x8c){const m=fetch(),seg=['es',null,'ss','ds','fs','gs'][(m>>3)&7];if(m<192||!seg)throw Error('Unsupported segment move');if(op===0x8e){const sel=this.r[m&7];if(seg!=='ss'&&(sel&0xfffc)===0){this.protectedSegments??={};this.protectedSegments[seg]=null;this[seg]=sel;return;}const d=this.descriptor(sel);if(d.code||d.expandDown||(seg==='ss'&&!d.writable))throw Error('Invalid data segment');this.protectedSegments??={};this.protectedSegments[seg]=d;this[seg]=sel}else put(m&7,this[seg]||0);return}
+if(op===0x8e||op===0x8c){const m=fetch(),seg=['es',null,'ss','ds','fs','gs'][(m>>3)&7];if(m<192||!seg)throw Error('Unsupported segment move');if(op===0x8e){loadDataSegment(seg,this.r[m&7])}else put(m&7,this[seg]||0);return}
 if(op===0x8f){
  const ss=this.protectedSegments?.ss,sp=this.wide[4];
  const next=ss?.wide?(sp+n)>>>0:((sp&0xffff0000)|((sp+n)&65535))>>>0;

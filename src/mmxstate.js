@@ -35,3 +35,16 @@ exports.bridge=(cpu,rep,reg,rm)=>{
  if(rep===0xf2){const at=32+16*(reg&7);state.writeBigUInt64LE(raw,at);state.writeUInt16LE(0xffff,at+8);}
  else xmm[reg]=raw;
 };
+
+// Register-source CVTPI2PS/PD enters MMX mode on its read side. The
+// caller subsequently may raise a SIMD exception without undoing that
+// transition; memory-source CVTPI2PS/PD never calls this helper.
+exports.readForSseConversion=(cpu,reg)=>{
+ const vector=exports.vector(cpu,false);
+ if(vector)throw Object.assign(Error('MMX conversion source unavailable or pending x87 fault'),{guestSimd:vector});
+ const old=cpu.fxLegacy,top=old?(old.readUInt16LE(2)>>>11)&7:0;
+ const value=old?.readBigUInt64LE(32+16*(((reg&7)-top)&7))??0n;
+ if(!old)env.reset(cpu);
+ env.setTop(cpu.fxLegacy,0);cpu.fxLegacy[4]=0xff;
+ return value;
+};

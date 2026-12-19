@@ -14,6 +14,7 @@ const gprMove=(ext,rep,override)=>override&&!rep&&(ext===0x6e||ext===0x7e);
 const qwordLoad=(ext,rep,override)=>ext===0x7e&&rep===0xf3&&!override;
 const qwordStore=(ext,rep,override)=>ext===0xd6&&!rep&&override;
 const bridge=(ext,rep,override)=>ext===0xd6&&!override&&(rep===0xf2||rep===0xf3);
+const packedIntFromMmx=ext=>ext===0x2a;
 const signMask=(ext,rep,override)=>!rep&&(ext===0x50||(ext===0xd7&&override));
 const wordMove=ext=>ext===0xc4||ext===0xc5;
 const nonTemporal=ext=>ext===0x2b||ext===0xe7;
@@ -26,6 +27,7 @@ const laneMove=ext=>ext===0x12||ext===0x13||ext===0x16||ext===0x17;
 const laneStore=ext=>ext===0x13||ext===0x17;
 const floatInterleave=ext=>ext===0x14||ext===0x15;
 function checkLanePrefixes(ext,locked,rep=false,override=false){
+ if(packedIntFromMmx(ext)&&!rep&&locked)throw Object.assign(Error('Invalid LOCK prefix for CVTPI2PS/PD'),{guestSimd:6});
  if(ext===0xd6&&(locked||(!override&&!rep)||(override&&rep)))throw Object.assign(Error('Invalid MMX/SSE bridge prefix'),{guestSimd:6});
  if(estimate.has(ext)&&(locked||override||(rep&&rep!==0xf3)))throw Object.assign(Error('Invalid SSE estimate prefix'),{guestSimd:6});
  if((locked&&(laneMove(ext)||floatInterleave(ext)||nonTemporal(ext)||wordMove(ext)||minmax(ext)))||(rep&&(wordMove(ext)||ext===0xe7)))
@@ -105,6 +107,7 @@ function saturatingPack(a,b,width,signed){
 }
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(packedIntFromMmx(ext)&&!rep)return true;
  if(estimate.has(ext))return !override&&(!rep||rep===0xf3);
  if(wordMove(ext)||ext===0xe7)return override&&!rep;
  if(ext===0x2b)return !rep;
@@ -118,6 +121,7 @@ function supported(ext,override,rep){
  return maskComparison(ext)||comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&(packed.has(ext)||Object.hasOwn(variableShift,ext)));
 }
 function size(ext,rep,override,intBits=32){
+ if(packedIntFromMmx(ext)&&!rep)return 8;
  if(ext===0xc4&&override&&!rep)return 2;
  if(!rep&&laneMove(ext))return 8;
  if(gprMove(ext,rep,override))return intBits/8;
@@ -132,6 +136,23 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  checkOperand(ext,rep,override,mem);
  requireSse(cpu);
  if(bridge(ext,rep,override)){mmx.bridge(cpu,rep,reg,rm);return;}
+ if(packedIntFromMmx(ext)&&!rep){
+  let operand=0n;
+  if(mem){
+   // Exactly 8 bytes; unaligned and split-page operands are permitted,
+   // but neither XMM nor MXCSR may change until the entire load succeeds.
+   for(let i=0;i<8;i++)operand|=BigInt(cpu.mem[location(i,false)])<<BigInt(i*8);
+  }else operand=mmx.readForSseConversion(cpu,rm);
+  const mx=cpu.mxcsr??0x1f80,width=override?64:32;
+  const lo=floatOp.fromInteger(operand,32,width,mx),
+        hi=floatOp.fromInteger(operand>>32n,32,width,mx);
+  // Native CVTPI2PS commits the register-side MMX transition even on #XM;
+  // precision sticky state is reported but XMM is not written until here.
+  commitExceptions(cpu,mx,lo.flags|hi.flags);
+  const xmm=cpu.xmm??=Array(16).fill(0n);
+  const top=override?0n:xmm[reg]&~0xffffffffffffffffn;
+  xmm[reg]=top|lo.raw|(hi.raw<<BigInt(width));return;
+ }
  const xmm=cpu.xmm??=Array(16).fill(0n),store=isStore(ext,rep,override);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
  const unaligned=(ext===0xc4&&override&&!rep)||(!rep&&laneMove(ext))||gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override);

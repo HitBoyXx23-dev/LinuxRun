@@ -146,7 +146,14 @@ function stack(cpu,op,modrm,mem){
    if(width!==10&&kind==='snan'){
     if(x87env.record(cpu,1))return true;
     push(value|QUIET);b.writeUInt16LE(b.readUInt16LE(2)|1,2);
-   }else push(value);
+   }else {
+    push(value);
+    if(width!==10 && (raw & (width===4?0x7fffffn:0xfffffffffffffn))!==0n &&
+       (raw & (width===4?0x7f800000n:0x7ff0000000000000n))===0n){
+     const cw=b.readUInt16LE(0);
+     b.writeUInt16LE(b.readUInt16LE(2)|2|(cw&2?0:0x8080),2);
+    }
+   }
    return true;
   }
   if(kind==='loadInt'){push(normalize(BigInt.asIntN(width*8,mem.load(width)),0));return true;}
@@ -176,9 +183,18 @@ function stack(cpu,op,modrm,mem){
   const value=read(0);
   const result=kind==='storeInt'?toInteger(value,width,spec.truncate?3:(cw>>>10)&3):
     width===10?{raw:value,flags:0,increment:false}:toIEEE(value,width,(cw>>>10)&3);
-  if(result.flags&~cw)throw Error('Unsupported unmasked x87 store exception');
+  const unmasked=result.flags&~cw;
+  // Only these IEEE float stores implement deferred precision/range traps.
+  const ieeeStore=kind!=='storeInt'&&width!==10;
+  const rangeTrap=ieeeStore?(unmasked&8?8:result.tiny&&!(cw&16)?16:0):0;
+  if(rangeTrap){
+   mem.checkStore(width);
+   b.writeUInt16LE((flags&~0x200)|rangeTrap|0x8080,2);
+   return true;
+  }
+  if(unmasked&~(ieeeStore?32:0))throw Error('Unsupported unmasked x87 store exception');
   mem.store(width,result.raw);
-  b.writeUInt16LE((flags&~0x200)|result.flags|(result.increment?0x200:0),2);
+  b.writeUInt16LE((flags&~0x200)|result.flags|(result.increment?0x200:0)|(unmasked?0x8080:0),2);
   if(kind==='storePop'||spec.pop)pop();
   return true;
  }

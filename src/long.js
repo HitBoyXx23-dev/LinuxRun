@@ -48,7 +48,7 @@ CPU.prototype.translate64=function(address,write=false,execute=false,user=(this.
 };
 const old=CPU.prototype.translate;
 CPU.prototype.translate=function(a,w=false,x=false,user){
- return this.longActive()?this.translate64(a,w,x,user):old.call(this,a,w,x);
+ return this.longActive()?this.translate64(a,w,x,user):old.call(this,a,w,x,user);
 };
 
 };

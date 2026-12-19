@@ -119,9 +119,15 @@ function toIEEE(value,width,mode){
  let result=rounded.value;
  if(denormal){exponent=result>=digits?1:0;}
  else if(result>=digits*2n){result>>=1n;exponent++;}
- if(exponent>=(1<<expBits)-1)throw Error('Unsupported x87 overflow on store');
- const flags=rounded.inexact?(0x20|(denormal&&exponent===0?0x10:0)):0;
- return {raw:sign|(BigInt(exponent)<<BigInt(mantissa))|(result&(digits-1n)),flags,increment:rounded.increment};
+ if(exponent>=(1<<expBits)-1){
+  const infinity=mode===0||(mode===1&&negative)||(mode===2&&!negative);
+  const limit=BigInt((1<<expBits)-1)<<BigInt(mantissa);
+  return {raw:sign|(infinity?limit:limit-1n),flags:0x28,increment:infinity};
+ }
+ // x87 checks tininess at destination precision before subnormal rounding.
+ const tiny=denormal&&(e+63+bias<0||roundShift(magnitude,63-mantissa,mode,negative).value<digits*2n);
+ const flags=rounded.inexact?(0x20|(tiny?0x10:0)):0;
+ return {raw:sign|(BigInt(exponent)<<BigInt(mantissa))|(result&(digits-1n)),flags,increment:rounded.increment,tiny};
 }
 // FIST* uses the integer destination width, not x87 arithmetic precision.
 function toInteger(value,width,mode){

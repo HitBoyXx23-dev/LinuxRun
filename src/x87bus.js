@@ -6,6 +6,7 @@ module.exports=(cpu,map)=>{
   return p;
  });
  return {
+  checkStore:width=>{locations(width,true);},
   loadBytes:width=>Buffer.from(locations(width,false).map(p=>cpu.mem[p])),
   storeBytes:data=>locations(data.length,true).forEach((p,i)=>{cpu.mem[p]=data[i];}),
   load:width=>locations(width,false).reduce((v,p,i)=>v|(BigInt(cpu.mem[p])<<BigInt(i*8)),0n),
