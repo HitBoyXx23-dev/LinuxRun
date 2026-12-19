@@ -42,8 +42,8 @@ function stack(cpu,op,modrm,mem){
  const group=(modrm>>>3)&7;
  const registerArithmetic=modrm>=192&&[0xd8,0xdc,0xde].includes(op)&&arithmetic[group];
  const regCompare=compareRegister(op,modrm);
- if(!spec&&!regCompare&&!registerArithmetic&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||[0xe0,0xe1,0xe8,0xee,0xfa,0xfc].includes(modrm)))||
-      (op===0xdd&&modrm>=0xd8&&modrm<=0xdf)))return false;
+ if(!spec&&!regCompare&&!registerArithmetic&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||[0xe0,0xe1,0xe8,0xee,0xf6,0xf7,0xfa,0xfc].includes(modrm)))||
+      (op===0xdd&&((modrm>=0xc0&&modrm<=0xc7)||(modrm>=0xd0&&modrm<=0xdf)))))return false;
  if(!cpu.fxLegacy)x87env.reset(cpu);
  const b=cpu.fxLegacy,i=modrm&7,flags=b.readUInt16LE(2),top=(flags>>>11)&7;
  const at=n=>32+n*16,tag=n=>1<<((top+n)&7),empty=n=>!(b[4]&tag(n));
@@ -52,11 +52,15 @@ function stack(cpu,op,modrm,mem){
   return b.readBigUInt64LE(at(n))|(BigInt(b.readUInt16LE(at(n)+8))<<64n);
  };
  const write=(n,value)=>{b.writeBigUInt64LE(value&MASK,at(n));b.writeUInt16LE(Number((value>>64n)&0xffffn),at(n)+8);};
- const push=value=>{
+ const clearC1=()=>b.writeUInt16LE(b.readUInt16LE(2)&~0x200,2);
+ const pushRaw=value=>{
   const next=(top+7)&7;
-  if(!empty(-1)){if(x87env.stackFault(cpu,true))return;value=INDEFINITE;}
-  else b.writeUInt16LE(b.readUInt16LE(2)&~0x200,2);
   x87env.setTop(b,next);b[4]|=1<<next;write(0,value);
+ };
+ const push=value=>{
+  if(!empty(-1)){if(x87env.stackFault(cpu,true))return;value=INDEFINITE;}
+  else clearC1();
+  pushRaw(value);
  };
  const pop=(count=1)=>{
   for(let n=0;n<count;n++)b[4]&=~tag(n);
@@ -149,7 +153,9 @@ function stack(cpu,op,modrm,mem){
   return true;
  }
  if(op===0xd9){
-  if(modrm===0xfa||modrm===0xfc){
+  if(modrm===0xf6||modrm===0xf7){
+   clearC1();x87env.setTop(b,(top+(modrm===0xf7?1:7))&7);
+  }else if(modrm===0xfa||modrm===0xfc){
    if(empty(0)){arithmeticUnderflow(0);return true;}
    const result=unary(read(0),modrm===0xfa?'sqrt':'round',b.readUInt16LE(0));
    if(x87env.record(cpu,result.flags))return true;
@@ -157,10 +163,25 @@ function stack(cpu,op,modrm,mem){
    b.writeUInt16LE((flags&~0x200)|result.flags|(result.increment?0x200:0),2);
   }else if(modrm===0xe8||modrm===0xee)push(modrm===0xe8?(16383n<<64n)|INT:0n);
   else if(modrm===0xe0||modrm===0xe1){const a=read(0);write(0,modrm===0xe0?a^SIGN:a&~SIGN);}
-  else if(modrm<0xc8)push(read(i));
-  else{const a=read(0),v=read(i);write(0,v);write(i,a);}
+  else if(modrm<0xc8){
+   // Empty source is detected before an occupied push destination.
+   if(empty(i)){if(!x87env.stackFault(cpu,false))pushRaw(INDEFINITE);}
+   else push(read(i));
+  }else{
+   const a=empty(0),v=empty(i);
+   if(a||v){if(x87env.stackFault(cpu,false))return true;}
+   else clearC1();
+   const lhs=a?INDEFINITE:read(0),rhs=v?INDEFINITE:read(i);
+   write(0,rhs);write(i,lhs);b[4]|=tag(0)|tag(i);
+  }
  }else if(op===0xdd){
-  const v=read(0);write(i,v);b[4]|=tag(i);pop();
+  if(modrm<=0xc7){clearC1();b[4]&=~tag(i);}
+  else{
+   if(empty(0)){arithmeticUnderflow(i,modrm>=0xd8);return true;}
+   clearC1();
+   const v=read(0);write(i,v);b[4]|=tag(i);
+   if(modrm>=0xd8)pop();
+  }
  }else{
   const dest=op===0xd8?0:i,source=op===0xd8?i:0;
   const operation=arithmetic[op!==0xd8&&group>=4?group^1:group];

@@ -1,12 +1,14 @@
-LinuxRun 0.35.80 preview. Linux x86-64, Node.js 24.24.0.
-- CPU/device suite: node tests/test.js (313 passing).
+LinuxRun 0.35.81 preview. Linux x86-64, Node.js 24.24.0.
+- CPU/device suite: node tests/test.js (313 passing messages).
 - Serial terminal: node --test tests/serial-terminal.js (1 passing).
-- All optional native SSE/x87 suites passed on Linux with fortified libc.
-- New: 40 native dormant payload, TOP and physical-tag cases, plus
-  48 native MMX states compared in three guest modes (144 checks).
-- 10 native MMX pending exception/memory cases. Portable guest tests
-  independently verify #UD/#NM/#MF, instruction-versus-operand faults,
-  atomic split-page MOVQ retries, REX address, and FXSAVE alias state.
+- All optional native SSE and x87 suites passed with fortified libc.
+- 5,376 new native comparisons across 8 TOP values, 8 physical-tag
+  patterns, both invalid masks and 42 operation/operand combinations.
+  Compares raw payloads (including dormant entries), defined status
+  bits, physical tags, TOP and deferred WAIT. Separate native sNaN probes
+  match raw FLD/FXCH/FST/FSTP without creating an invalid fault.
+- Portable cases verify raw copies, empty source precedence and
+  preserved architectural state on #NM/#MF in all three modes.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468

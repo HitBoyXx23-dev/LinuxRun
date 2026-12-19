@@ -455,3 +455,12 @@ that register file and reproduce native TOP/tag transitions. MOVQ uses
 exactly eight operand bytes, including unaligned memory and split-page
 faults. This does not advertise full FPU, SSE or SSE2 support and does
 not make Arch Linux bootable yet.
+
+### v0.35.81: x87 stack controls and register moves
+
+FFREE marks the addressed physical register empty without overwriting
+its bits. FDECSTP and FINCSTP rotate the logical stack while preserving
+physical tags. FLD, FXCH, FST and FSTP register forms now implement
+masked and unmasked empty-stack behavior, including the ST0 alias
+and the FLD empty-source priority over a full push destination.
+This does not change the advertised CPU features.

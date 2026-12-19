@@ -596,3 +596,15 @@ bytes, and both masked status preservation and pending #MF behavior.
 RIP-relative/base addressing and split page retry use existing paging;
 FSAVE/FRSTOR, x87 register stack controls/moves, additional MMX/SSE
 arithmetic, full CPU state and Arch shell/installation/reboot remain open.
+
+## v0.35.81
+
+The x87 native oracle starts from exact FXSAVE payloads and checks all
+eight TOP values, eight tag patterns, both invalid masks, and all
+register operands across FFREE, FLD, FXCH, FST and FSTP, plus both TOP
+rotations. Checks cover all eight raw 80-bit payloads, physical tags,
+defined fault/status bits and the next waiting instruction. Raw
+register moves do not classify or quiet an occupied ext80 bit pattern.
+Portable real/protected/long checks verify pending #MF and CR0.TS #NM
+with no state change. FSAVE/FRSTOR legacy images and other x87/SIMD
+instructions and exceptions remain unimplemented. No new feature bits.
