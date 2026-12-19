@@ -1,11 +1,11 @@
-LinuxRun 0.35.73 preview. Linux x86-64, Node.js 24.24.0.
-- CPU/device suite: node tests/test.js (294 passing).
-- Serial terminal regression: node --test tests/serial-terminal.js (1 passing).
-- All native SSE/x87 regression steps passed on Linux with fortified libc.
-- New native results: 6,144 MOVD/MOVQ cases and 196,608 MOVMSKPS,
-  MOVMSKPD and PMOVMSKB mask results.
-- Guest decoder regressions check correct widths, extended registers, exact
-  page-restart store semantics, and #UD for illegal mask memory operands.
+LinuxRun 0.35.74 preview. Linux x86-64, Node.js 24.24.0.
+- CPU/device suite: node tests/test.js (298 passing).
+- Serial terminal: node --test tests/serial-terminal.js (1 passing).
+- All optional native SSE/x87 steps passed on Linux with fortified libc.
+- New: 20,480 native SSE shuffle results, exhaustive imm8 coverage for five
+  instructions, with alias cases, sticky flags unchanged and exact lane data.
+- Guest decoder checks include 16-byte F2/F3 memory width, alignment and precise
+  page-fault restart, different source/destination halves and RIP-relative imm8.
 
 Official ISO: archlinux-2026.12.01-x86_64.iso, read-only, 512 MiB RAM, no disk.
 SHA-256 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468
@@ -15,7 +15,7 @@ No Arch shell, installation, reboot or Windows host Arch run was verified.
 
 Reproduce with Node 22+:
 node src/main.js archlinux-2026.12.01-x86_64.iso --ram=512 --steps=250000000 --serial-input
-Press Enter at the menu. A zero host exit after guest HLT is not a boot success.
+Press Enter at the menu. Zero host exit after guest HLT is not a boot success.
 
 Fresh exact-ISO CLI evidence:
 Loading /arch/boot/x86_64/vmlinuz-linux... ok

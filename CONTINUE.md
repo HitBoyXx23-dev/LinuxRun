@@ -514,3 +514,13 @@ tests for restartable cross-page writes, register-only #UD, mandatory prefixes
 and destination high-bit rules. Native x86-64 verification covers 6,144 move and
 196,608 mask results. Next: SHUFPS/SHUFPD, unpack/pack, immediate shifts and
 outstanding state/exception semantics. No generic feature bit changes.
+
+## v0.35.74
+
+Added the five legacy XMM shuffle forms at C6 and 70. The shared decoder
+consumes imm8 before resolving a RIP-relative address. Native tests cover
+all selectors, operand aliasing and ignored high SHUFPD selector bits;
+guest tests also cover m128 alignment, page-fault restart and scalar-prefix
+variants' packed memory width. Next CPU tranche: unpack/pack, immediate
+packed shifts, remaining x87 state and exception behavior. No feature-bit
+changes. An exact Arch live shell, installation and reboot are still gating.

@@ -15,10 +15,13 @@ const isStore=(ext,rep,override)=>[0x11,0x29,0x7f].includes(ext)||
 function checkOperand(ext,rep,override,mem){
  if(mem&&signMask(ext,rep,override))throw Object.assign(Error('Register-only SIMD mask'),{guestSimd:6});
 }
+const shuffle=ext=>ext===0xc6||ext===0x70;
+const immediate=ext=>maskComparison(ext)||shuffle(ext);
 const widthConversion=ext=>ext===0x5a;
 const variableShift={0xd1:[16,'r'],0xd2:[32,'r'],0xd3:[64,'r'],0xe1:[16,'a'],0xe2:[32,'a'],0xf1:[16,'l'],0xf2:[32,'l'],0xf3:[64,'l']};
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(shuffle(ext))return ext===0xc6?!rep:rep?!override:override;
  if(gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override)||signMask(ext,rep,override))return true;
  if(widthConversion(ext))return !rep||!override;
  if(packedConversion(ext))return !rep||(!override&&rep===0xf3);
@@ -40,10 +43,10 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  const xmm=cpu.xmm??=Array(16).fill(0n),store=isStore(ext,rep,override);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
  const unaligned=gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override);
- const align=unaligned?false:widthConversion(ext)?override:packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
+ const align=unaligned?false:widthConversion(ext)?override:shuffle(ext)||packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
-  if(packedConversion(ext)||widthConversion(ext)||variableShift[ext])throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
+  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext])throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(store){
@@ -72,6 +75,20 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   writeInt(reg,raw);return;
  }
  const a=xmm[reg];
+ if(shuffle(ext)){
+  const ctl=Number(control)&255;
+  const lane=(x,k,w)=>bits(w,x>>BigInt(k*w));
+  if(ext===0xc6&&override){
+   xmm[reg]=lane(a,ctl&1,64)|(lane(b,(ctl>>1)&1,64)<<64n);return;
+  }
+  const w=rep?16:32,off=rep===0xf3?4:0;
+  let out=rep===0xf3?bits(64,b):rep===0xf2?(b>>64n)<<64n:0n;
+  for(let i=0;i<4;i++){
+   const x=ext===0xc6&&i<2?a:b;
+   out|=lane(x,off+((ctl>>(i*2))&3),w)<<BigInt((off+i)*w);
+  }
+  xmm[reg]=out;return;
+ }
  if(widthConversion(ext)){
   const src=(override||rep===0xf2)?64:32,dst=96-src,n=rep?1:2,mx=cpu.mxcsr??0x1f80;
   const srcMask=(1n<<BigInt(src))-1n,dstMask=(1n<<BigInt(dst))-1n;
@@ -174,4 +191,4 @@ function commitExceptions(cpu,mx,flags){
  }
  cpu.mxcsr=mx|flags;
 }
-module.exports={supported,size,run,isStore,checkOperand,gprMove};
+module.exports={supported,size,run,isStore,checkOperand,gprMove,immediate};

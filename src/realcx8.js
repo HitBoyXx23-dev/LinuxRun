@@ -31,7 +31,7 @@ module.exports=CPU=>{
   }
   if(simd){
    const size=xmmOps.size(ext,rep,override);
-   const control=ext===0xc2?this.byte():0;
+   const control=xmmOps.immediate(ext)?this.byte():0;
    if(ea)check32(ea.off,size);
    xmmOps.run(this,{ext,override,rep,control,reg:sub,rm,mem:!!ea,linear:ea?this.addr(ea.seg,ea.off):0,
     location:i=>this.addr(ea.seg,ea.off+i)});

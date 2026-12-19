@@ -395,3 +395,11 @@ memory widths and permit unaligned addresses. GPR dword writes clear high
 bits in long mode. Sign masks extract bit patterns without performing FP
 arithmetic. MMX forms are not included.
 See [Intel's data-transfer instruction reference](https://intel.github.io/SDM/category/data_transfer.html).
+
+### v0.35.74: legacy SSE shuffles
+
+Adds SHUFPS, SHUFPD, PSHUFD, PSHUFLW and PSHUFHW, with all 256 immediate
+encodings checked against actual x86-64 hardware. Packed operands are
+16 bytes even for the F2/F3 encodings. The low/high halfword variants copy
+the untouched half from the source register or memory. This does not add
+MMX PSHUFW or AVX encodings. See [Intel's PSHUFLW reference](https://intel.github.io/SDM/instruction/PSHUFLW.html).

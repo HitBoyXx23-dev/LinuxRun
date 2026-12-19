@@ -1852,3 +1852,47 @@ try{const name=path.join(segDir,'segment.iso');fs.writeFileSync(name,segISO);con
  finally{x64.longInterrupt=old;}
  console.log('Long MOVMSKPD and PMOVMSKB ignore NaN exceptions, overwrite full GPR, and reject memory passed');
 }
+{
+ const c=new CPU();c.cr=new Uint32Array([16,0,0,0,512]);c.mxcsr=0x1f00;
+ c.xmm=Array(16).fill(0n);
+ for(let i=0;i<8;i++)c.mem.writeUInt16LE(0x100+i,0xfff0+2*i);
+ c.mem.set([0xf2,0x0f,0x70,0x06,0xf0,0xff,0x1b,0xf3,0x0f,0x70,0xc8,0x1b],0x7c00);
+ c.cf=c.of=true;c.step();
+ assert.equal(c.xmm[0],0x01070106010501040100010101020103n);
+ c.step();assert.equal(c.xmm[1],0x01040105010601070100010101020103n);
+ assert.equal(c.ip,0x7c0c);assert(c.cf&&c.of);assert.equal(c.mxcsr,0x1f00);
+ console.log('Real PSHUFLW reads full m128 at segment end; PSHUFHW copies untouched source half passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x11,0,0,0,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.xmm=Array(16).fill(0n);c.xmm[1]=0x44440000333300002222000011110000n;
+ c.mem.set([0x66,0x0f,0x70,0xc9,0x1b,0xf3,0x0f,0x70,0x0d,0x01,0x06,0,0,0],0x7c00);
+ c.step();assert.equal(c.xmm[1],0x11110000222200003333000044440000n);
+ const dst=c.xmm[1];let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();assert.deepEqual(fault,[13,0,0x7c05]);assert.equal(c.xmm[1],dst);
+ console.log('Protected PSHUFD in-place snapshots all lanes and PSHUFHW requires packed alignment passed');
+}
+{
+ const c=new CPU(),d={base:0,limit:0xffff,wide:true,writable:true};
+ c.cr=new Uint32Array([0x80010011,0,0,0x2000,512]);c.protectedCS={...d,code:true};c.protectedSegments={ds:d};
+ c.mem.writeUInt32LE(0x3003,0x2000);c.mem.writeUInt32LE(0x9003,0x301c);
+ c.mem.set([0x0f,0xc6,0x05,0,0x50,0,0,0x1b],0x9c00);
+ c.xmm=Array(16).fill(0n);c.xmm[0]=0x00000004000000030000000200000001n;
+ let fault;c.protectedInterrupt=(v,e)=>{fault=[v,e,c.ip];};
+ c.step();assert.deepEqual(fault,[14,0,0x7c00]);assert.equal(c.xmm[0],0x00000004000000030000000200000001n);
+ c.mem.writeUInt32LE(0xa003,0x3014);
+ [101,102,103,104].forEach((x,i)=>c.mem.writeUInt32LE(x,0xa000+i*4));
+ c.step();assert.equal(c.ip,0x7c08);assert.equal(c.xmm[0],0x00000065000000660000000300000004n);
+ console.log('Protected SHUFPS mapped operand retry and old-destination low lanes passed');
+}
+{
+ x64.cr[0]&=~12;x64.cr[4]|=512;x64.rip=0xad00n;x64.mxcsr=0x1f00;
+ x64.xmm[8]=0x445566778899aabb0102030405060708n;
+ x64.mem.writeBigUInt64LE(0x123456789abcdef0n,0xae00);
+ x64.mem.writeBigUInt64LE(0x99abcdef01234567n,0xae08);
+ x64.mem.set([0x66,0x44,0x0f,0xc6,0x05,0xf6,0,0,0,0xfd],0xad00);
+ x64.step();assert.equal(x64.rip,0xad0an);
+ assert.equal(x64.xmm[8],0x123456789abcdef0445566778899aabbn);assert.equal(x64.mxcsr,0x1f00);
+ console.log('Long SHUFPD RIP-relative m128 uses post-immediate IP and ignores high selector bits passed');
+}
