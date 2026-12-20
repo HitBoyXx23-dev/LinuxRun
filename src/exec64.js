@@ -45,10 +45,10 @@ if(op===0x9b){const vector=x87env.waitVector(this);if(vector){this.rip=start;thi
 }
 let ext=0;if(op===0x0f){const q=fetch();
 if(addrOverride&&q!==0xc3&&q!==0xf7)throw Error('Unsupported long address-size override');
-if(q===0xf7&&(override||rep||lock)){
+if(q===0xf7){
  const m=fetch();stream.maskForm(override,rep,lock,m);
  const segBase=segment?this.readMSR(segment===0x64?0xc0000100:0xc0000101):0n;
- stream.maskmov(this,((m>>>3)&7)+(rex&4?8:0),(m&7)+(rex&1?8:0),i=>stream.linear64(this,segBase+BigInt.asUintN(addrOverride?32:64,r[7]+BigInt(i))));
+ stream.maskmov(this,((m>>>3)&7)+(rex&4?8:0),(m&7)+(rex&1?8:0),i=>stream.linear64(this,segBase+BigInt.asUintN(addrOverride?32:64,r[7]+BigInt(i))),!override);
  return;
 }
 if(q===0xc3&&(override||rep||lock))stream.movntiForm(override,rep,lock,true);

@@ -68,7 +68,7 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
 if(op===0x0f){const ext=fetch();
  if(!rep&&!locked&&[0xa0,0xa1,0xa8,0xa9].includes(ext)){segmentStack((ext&8)?'gs':'fs',!!(ext&1));return;}
 
-if(ext===0xf7&&(override||rep||locked)){
+if(ext===0xf7){
  const m=fetch();stream.maskForm(override,rep,locked,m);
  const seg=segOverride||'ds',off=addrWide?this.wide[7]:this.r[7];
  stream.maskmov(this,(m>>>3)&7,m&7,i=>{
@@ -76,7 +76,7 @@ if(ext===0xf7&&(override||rep||locked)){
   const index=addrWide?(off+i)>>>0:off+i;
   if(!d||d.code||d.expandDown||!d.writable||index>d.limit||(!addrWide&&index>0xffff))stream.fault(seg==='ss'?12:13,'MASKMOVDQU segment bounds');
   return this.translate(d.base+index,true);
- });return;
+ },!override);return;
 }
 if(ext===0xc3){
  const x=decode(4);stream.movntiForm(override,rep,locked,!!x.address);

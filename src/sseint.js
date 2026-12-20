@@ -47,7 +47,7 @@ exports.run=(op,a,b,registerBits=128)=>{
 };
 
 const mmxMinMax={0xda:[8,false,false],0xde:[8,false,true],0xea:[16,true,false],0xee:[16,true,true]};
-const mmxArithmetic=new Set([0xe0,0xe3,0xe4,0xf6]);
+const mmxArithmetic=new Set([0xe0,0xe3,0xe4,0xf4,0xf6]);
 exports.hasMmx=op=>Object.hasOwn(mmxMinMax,op)||mmxArithmetic.has(op);
 exports.runMmx=(op,a,b)=>{
  const spec=mmxMinMax[op];

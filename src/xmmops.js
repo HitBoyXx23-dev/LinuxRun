@@ -112,7 +112,8 @@ const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
  if(!rep&&(packedIntFromMmx(ext)||packedIntToMmx(ext)||mmxLanes(ext,rep,override)))return true;
  if(estimate.has(ext))return !override&&(!rep||rep===0xf3);
- if(wordMove(ext)||ext===0xe7)return override&&!rep;
+ if(ext===0xe7)return !rep;
+ if(wordMove(ext))return override&&!rep;
  if(ext===0x2b)return !rep;
  if(laneMove(ext)||floatInterleave(ext))return !rep;
  if(dataPack(ext)||packedInt.has(ext))return override&&!rep;
@@ -127,6 +128,7 @@ function size(ext,rep,override,intBits=32){
  if(packedIntFromMmx(ext)&&!rep)return 8;
  if(packedIntToMmx(ext)&&!rep)return override?16:8;
  if(mmxLanes(ext,rep,override))return ext===0xc4?2:8;
+ if(ext===0xe7&&!override&&!rep)return 8;
  if(ext===0xc4&&override&&!rep)return 2;
  if(!rep&&laneMove(ext))return 8;
  if(gprMove(ext,rep,override))return intBits/8;
@@ -144,6 +146,14 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
   for(let i=0;i<n;i++)value|=BigInt(cpu.mem[location(i,false)])<<BigInt(i*8);
   return value;
  };
+ if(ext===0xe7&&!override&&!rep){
+  mmx.checkSseBridge(cpu);
+  const data=mmx.peek(cpu,reg);
+  const places=Array.from({length:8},(_,i)=>location(i,true));
+  places.forEach((p,i)=>{cpu.mem[p]=Number((data>>BigInt(i*8))&255n);});
+  mmx.enter(cpu);
+  return;
+ }
  if(mmxLanes(ext,rep,override)){
   // The packed MMX integer forms do not depend on CR4.OSFXSR.
   mmx.checkSseBridge(cpu);

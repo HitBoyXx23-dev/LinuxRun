@@ -1,5 +1,6 @@
 // Synchronous non-temporal stores in the single-vCPU memory model.
 const {requireSse}=require('./xmmops');
+const mmx=require('./mmxstate');
 function fault(v,text){
  throw Object.assign(Error(text),{guestSimd:v,errorCode:v===12||v===13?0:undefined});
 }
@@ -8,7 +9,7 @@ function movntiForm(override,rep,lock,mem){
  // MOVNTI takes a GPR, not an XMM operand: no TS/EM/OSFXSR check.
 }
 function maskForm(override,rep,lock,m){
- if(!override||rep||lock||m<192)fault(6,'Invalid MASKMOVDQU encoding');
+ if(rep||lock||m<192)fault(6,'Invalid MASKMOV encoding');
 }
 function locations(cpu,n,loc){
  return Array.from({length:n},(_,i)=>{
@@ -21,12 +22,19 @@ function movnti(cpu,width,data,loc){
  const bytes=locations(cpu,width,loc);
  bytes.forEach((p,i)=>{cpu.mem[p]=Number((data>>BigInt(8*i))&255n);});
 }
-function maskmov(cpu,d,m,loc){
- requireSse(cpu);
- const data=cpu.xmm?.[d]??0n,mask=cpu.xmm?.[m]??0n;
- // Match processors that check write permission for all 16 bytes, even
+function maskmov(cpu,d,m,loc,packedQ=false){
+ let data,mask;
+ if(packedQ){
+  mmx.checkSseBridge(cpu);
+  data=mmx.peek(cpu,d);mask=mmx.peek(cpu,m);
+  // Native MASKMOVQ commits its MMX transition before the write check.
+  mmx.enter(cpu);
+ }else{
+  requireSse(cpu);data=cpu.xmm?.[d]??0n;mask=cpu.xmm?.[m]??0n;
+ }
+ // Match processors that check write permission for all operand bytes, even
  // with a zero mask. Preflight before committing any selected data byte.
- const bytes=locations(cpu,16,loc);
+ const bytes=locations(cpu,packedQ?8:16,loc);
  bytes.forEach((p,i)=>{
   const at=BigInt(8*i);
   if((mask>>at)&128n)cpu.mem[p]=Number((data>>at)&255n);
