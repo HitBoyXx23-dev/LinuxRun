@@ -29,6 +29,7 @@ const laneMove=ext=>ext===0x12||ext===0x13||ext===0x16||ext===0x17;
 const laneStore=ext=>ext===0x13||ext===0x17;
 const floatInterleave=ext=>ext===0x14||ext===0x15;
 function checkLanePrefixes(ext,locked,rep=false,override=false){
+ if(ext===0xe6&&(locked||override===!!rep))throw Object.assign(Error('Invalid packed conversion prefix'),{guestSimd:6});
  if(locked&&!rep&&(packedIntFromMmx(ext)||packedIntToMmx(ext)||mmxLanes(ext,rep,override)))throw Object.assign(Error('Invalid LOCK prefix for SIMD/MMX'),{guestSimd:6});
  if(ext===0xd6&&(locked||(!override&&!rep)||(override&&rep)))throw Object.assign(Error('Invalid MMX/SSE bridge prefix'),{guestSimd:6});
  if(estimate.has(ext)&&(locked||override||(rep&&rep!==0xf3)))throw Object.assign(Error('Invalid SSE estimate prefix'),{guestSimd:6});
@@ -110,6 +111,7 @@ function saturatingPack(a,b,width,signed){
 }
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
+ if(ext===0xe6)return override!==!!rep;
  if(!rep&&(packedIntFromMmx(ext)||packedIntToMmx(ext)||mmxLanes(ext,rep,override)))return true;
  if(estimate.has(ext))return !override&&(!rep||rep===0xf3);
  if(ext===0xe7)return !rep;
@@ -125,6 +127,7 @@ function supported(ext,override,rep){
  return maskComparison(ext)||comparison(ext)||arithmetic.has(ext)||base.has(ext)||(override&&(packed.has(ext)||Object.hasOwn(variableShift,ext)));
 }
 function size(ext,rep,override,intBits=32){
+ if(ext===0xe6)return rep===0xf3?8:16;
  if(packedIntFromMmx(ext)&&!rep)return 8;
  if(packedIntToMmx(ext)&&!rep)return override?16:8;
  if(mmxLanes(ext,rep,override))return ext===0xc4?2:8;
@@ -215,10 +218,10 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  const xmm=cpu.xmm??=Array(16).fill(0n),store=isStore(ext,rep,override);
  const bytes=size(ext,rep,override,intBits),scalar=bytes<16,low=(1n<<BigInt(8*bytes))-1n;
  const unaligned=(ext===0xc4&&override&&!rep)||(!rep&&laneMove(ext))||gprMove(ext,rep,override)||qwordLoad(ext,rep,override)||qwordStore(ext,rep,override);
- const align=unaligned?false:widthConversion(ext)?override:shuffle(ext)||packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
+ const align=ext===0xe6?rep!==0xf3:unaligned?false:widthConversion(ext)?override:shuffle(ext)||packedConversion(ext)||!(rep||ext===0x10||ext===0x11||comparison(ext));
  if(mem&&align&&(BigInt(linear)&15n)){
   if(ext===0x6f||ext===0x7f)throw Error('Unaligned MOVDQA');
-  if(packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||packedInt.has(ext)||nonTemporal(ext)||minmax(ext)||estimate.has(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
+  if(ext===0xe6||packedConversion(ext)||widthConversion(ext)||shuffle(ext)||variableShift[ext]||dataPack(ext)||packedInt.has(ext)||nonTemporal(ext)||minmax(ext)||estimate.has(ext)||floatInterleave(ext))throw Object.assign(Error('Unaligned packed SIMD operand'),{guestSimd:13,errorCode:0});
   throw Error('Unaligned packed operand');
  }
  if(wordMove(ext)){
@@ -299,6 +302,18 @@ function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=
  if(variableShift[ext]){
   const [n,op]=variableShift[ext];
   xmm[reg]=shiftedLanes(a,n,op,bits(64,b));return;
+ }
+ if(ext===0xe6){
+  const mx=cpu.mxcsr??0x1f80,expand=rep===0xf3,src=expand?32:64,dst=expand?64:32;
+  let out=0n,flags=0;
+  for(let i=0;i<2;i++){
+   const lane=bits(src,b>>BigInt(i*src));
+   const v=expand?floatOp.fromInteger(lane,32,64,mx):floatOp.toInteger(lane,64,32,override,mx);
+   out|=v.raw<<BigInt(i*dst);flags|=v.flags;
+  }
+  if((flags&1)&&!(mx&0x80))flags&=~32;
+  commitExceptions(cpu,mx,flags);
+  xmm[reg]=out;return;
  }
  if(packedConversion(ext)){
   const mx=cpu.mxcsr??0x1f80,mask=0xffffffffn;
