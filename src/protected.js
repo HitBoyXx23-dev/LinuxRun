@@ -310,8 +310,8 @@ if(op===0x9b){const vector=x87env.waitVector(this);if(vector){this.ip=start;this
  }
  this.ip=rewind;
  if(legacyKind){
-  const wide=n===4,x=decode(x87legacy.size(wide));
-  if(legacyKind===4&&x87env.pending(this)){const vector=x87env.defer(this);this.ip=start;this.protectedInterrupt(vector);return;}
+  const wide=n===4,x=decode(x87legacy.size(wide,legacyKind));
+  if((legacyKind&7)===4&&x87env.pending(this)){const vector=x87env.defer(this);this.ip=start;this.protectedInterrupt(vector);return;}
   x87legacy.run(this,legacyKind,wide,x87Bus(this,(i,w)=>this.translate(x.address(w)+i,w)));
   return;
  }

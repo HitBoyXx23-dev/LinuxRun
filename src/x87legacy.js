@@ -3,8 +3,8 @@
 const env=require('./x87env');
 const map94={size:94,reg:14,sw:2,tw:4,ip:6,cs:8,dp:10,ds:12};
 const map108={size:108,reg:28,sw:4,tw:8,ip:12,cs:16,op:18,dp:20,ds:24};
-exports.kind=(op,m)=>op===0xdd&&m<192&&[4,6].includes((m>>>3)&7)?(m>>>3)&7:0;
-exports.size=wide=>wide?108:94;
+exports.kind=(op,m)=>(op===0xdd||op===0xd9)&&m<192&&[4,6].includes((m>>>3)&7)?((m>>>3)&7)+(op===0xd9?16:0):0;
+exports.size=(wide,kind)=>kind&16?(wide?28:14):wide?108:94;
 function fullTag(b,physical,top){
  if(!b||!(b[4]&(1<<physical)))return 3;
  const at=32+16*((physical-top)&7);
@@ -14,15 +14,16 @@ function fullTag(b,physical,top){
 }
 exports.run=(cpu,kind,wide,bus)=>{
  const layout=wide?map108:map94;
- const {size,reg,sw,tw,ip,cs,op,dp,ds}=layout;
- if(kind===6){
+ const {reg,sw,tw,ip,cs,op,dp,ds}=layout;
+ const envOnly=!!(kind&16),size=exports.size(wide,kind);
+ if((kind&7)===6){
   const b=cpu.fxLegacy,image=Buffer.alloc(size),status=env.word(cpu,false);
   if(wide)for(const o of [2,6,10,26])image.writeUInt16LE(0xffff,o);
   image.writeUInt16LE(env.word(cpu,true),0);image.writeUInt16LE(status,sw);
   let tags=0;
   for(let n=0;n<8;n++){
    tags|=fullTag(b,n,(status>>>11)&7)<<(2*n);
-   b?.copy(image,reg+10*n,32+16*n,42+16*n);
+   if(!envOnly)b?.copy(image,reg+10*n,32+16*n,42+16*n);
   }
   image.writeUInt16LE(tags,tw);
   // Round-trip the pointers from FRSTOR. Live x87 FIP/FDP/FOP tracking
@@ -37,18 +38,21 @@ exports.run=(cpu,kind,wide,bus)=>{
   }
   image.writeUInt16LE(pointers.cs??0,cs);image.writeUInt16LE(pointers.ds??0,ds);
   bus.storeBytes(image);
-  env.reset(cpu);return;
+  if(envOnly){if(!cpu.fxLegacy)env.reset(cpu);env.loadControl(cpu,env.word(cpu,true)|63);}
+  else env.reset(cpu);
+  return;
  }
- const image=bus.loadBytes(size),next=Buffer.alloc(160);
+ const image=bus.loadBytes(size),next=envOnly&&cpu.fxLegacy?Buffer.from(cpu.fxLegacy):Buffer.alloc(160);
  const cw=(image.readUInt16LE(0)&0x1f3f)|0x40;
  const status=image.readUInt16LE(sw)&~0x8080,tags=image.readUInt16LE(tw);
+ if(envOnly){env.setTop(next,(status>>>11)&7);next[4]=0;}
  next.writeUInt16LE(cw,0);
  next.writeUInt16LE(status|((status&~cw&0x3f)?0x8080:0),2);
  for(let n=0;n<8;n++){
   // Hardware treats all nonempty tag encodings as occupied and later
   // regenerates their finite/zero/special class from the actual bits.
   if(((tags>>>(2*n))&3)!==3)next[4]|=1<<n;
-  image.copy(next,32+16*n,reg+10*n,reg+10*(n+1));
+  if(!envOnly)image.copy(next,32+16*n,reg+10*n,reg+10*(n+1));
  }
  const pointers={ip:wide?image.readUInt32LE(ip):image.readUInt16LE(ip),
   dp:wide?image.readUInt32LE(dp):image.readUInt16LE(dp),cs:image.readUInt16LE(cs),
