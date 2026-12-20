@@ -13,7 +13,7 @@ const {rdtsc}=require('./cpuinfo');
 // Initial ring-zero protected-mode interpreter, flat or based segments, no paging.
 module.exports=CPU=>{
 const old=CPU.prototype.step,stringIO=require('./stringio'),portIO=require('./io');
-CPU.prototype.descriptor=function(sel,dataRegister=null){const t=this.gdtr,off=sel&0xfff8;if(!t||sel&4||!off||off+7>t.limit||false)throw Error('Invalid GDT selector');const a=0,b=Buffer.alloc(8);for(let i=0;i<8;i++)b[i]=this.linearRead(t.base+off+i,1,false,false);const access=b[a+5],flags=b[a+6];if(!(access&128)||!(access&16))throw Error('Unsupported segment access');
+CPU.prototype.descriptor=function(sel,dataRegister=null){const t=this.gdtr,off=sel&0xfff8;if(!t||sel&4||!off||off+7>t.limit||false)throw Error('Invalid GDT selector');const a=0,b=Buffer.alloc(8);for(let i=0;i<8;i++)b[i]=this.protectedCS?.long?this.mem[this.translate64(BigInt(t.base)+BigInt(off+i),false,false,false)]:this.linearRead(t.base+off+i,1,false,false);const access=b[a+5],flags=b[a+6];if(!(access&128)||!(access&16))throw Error('Unsupported segment access');
  const dpl=(access>>>5)&3,cpl=this.cs&3,rpl=sel&3;
  if(dataRegister===null){if(dpl!==0)throw Error('Unsupported segment access');}
  else if((access&8)||(dataRegister==='ss'?(dpl!==cpl||rpl!==cpl||!(access&2)):Math.max(cpl,rpl)>dpl))
