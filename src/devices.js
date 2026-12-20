@@ -2,12 +2,23 @@
 module.exports=CPU=>{
  const oldAddr=CPU.prototype.addr, oldStep=CPU.prototype.step;
  CPU.prototype.addr=function(s,o){return this.a20?((s<<4)+(o&65535)):oldAddr.call(this,s,o)};
- // Bounded polling receive path. Host bytes are queued explicitly; no UART IRQ yet.
+ // Non-FIFO receiver. UART output is gated by the PC MCR.OUT2 wiring;
+ // the edge-triggered PIC keeps a request latched even if the line falls.
+ function rxReady(c){return !!c.serialReceive?.length;}
+ function syncReceive(c){
+  const u=c.uart,high=rxReady(c)&&!!(u?.[1]&1)&&!!(u?.[4]&8);
+  if(high&&!c.serialIRQ4)c.raiseIRQ(4);
+  c.serialIRQ4=high;
+ }
+ CPU.prototype.canWaitForSerialIRQ=function(){
+  return this.halted&&this.iff&&this.pic&&!(this.pic.mask&16)&&!(this.pic.isr&31)&&
+   !!(this.uart?.[1]&1)&&!!(this.uart?.[4]&8)&&!rxReady(this);
+ };
  CPU.prototype.queueSerialByte=function(v){
   if(!Number.isInteger(v)||v<0||v>255)throw Error('Invalid serial byte');
   const queue=this.serialReceive??=[];
-  if(queue.length>=16)return false;
-  queue.push(v);return true;
+  if(queue.length)return false;
+  queue.push(v);syncReceive(this);return true;
  };
  CPU.prototype.portRead=function(p){
   if(p===0x92)return this.a20?2:0;
@@ -15,7 +26,8 @@ module.exports=CPU=>{
   if(p>=0x3f8&&p<=0x3ff){
    const r=this.uart??=new Uint8Array(8),offset=p-0x3f8;
    if(offset<2&&(r[3]&128))return this.serialDivisor?.[offset]??0;
-   if(offset===0)return this.serialReceive?.shift()??0;
+   if(offset===0){const value=this.serialReceive?.shift()??0;syncReceive(this);return value;}
+   if(offset===2)return rxReady(this)&&(r[1]&1)?4:1;
    return r[offset];
   }
   throw Error('Unsupported input port '+p.toString(16));
@@ -27,7 +39,8 @@ module.exports=CPU=>{
    const r=this.uart??=new Uint8Array(8),offset=p-0x3f8;
    if(offset<2&&(r[3]&128))(this.serialDivisor??=new Uint8Array(2))[offset]=v;
    else if(offset===0)(this.serialOutput??=byte=>process.stdout.write(String.fromCharCode(byte)))(v);
-   else r[offset]=v;
+   else if(offset!==2)r[offset]=v; // FCR/FIFO not implemented
+   syncReceive(this);
    return;
   }
   throw Error('Unsupported output port '+p.toString(16));
