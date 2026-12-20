@@ -39,12 +39,25 @@ exports.bridge=(cpu,rep,reg,rm)=>{
 // Register-source CVTPI2PS/PD enters MMX mode on its read side. The
 // caller subsequently may raise a SIMD exception without undoing that
 // transition; memory-source CVTPI2PS/PD never calls this helper.
-exports.readForSseConversion=(cpu,reg)=>{
+exports.checkSseBridge=cpu=>{
  const vector=exports.vector(cpu,false);
- if(vector)throw Object.assign(Error('MMX conversion source unavailable or pending x87 fault'),{guestSimd:vector});
+ if(vector)throw Object.assign(Error('MMX/SSE operation unavailable or pending x87 fault'),{guestSimd:vector});
+};
+exports.peek=(cpu,reg)=>{
  const old=cpu.fxLegacy,top=old?(old.readUInt16LE(2)>>>11)&7:0;
- const value=old?.readBigUInt64LE(32+16*(((reg&7)-top)&7))??0n;
- if(!old)env.reset(cpu);
+ return old?.readBigUInt64LE(32+16*(((reg&7)-top)&7))??0n;
+};
+exports.enter=cpu=>{
+ if(!cpu.fxLegacy)env.reset(cpu);
  env.setTop(cpu.fxLegacy,0);cpu.fxLegacy[4]=0xff;
+};
+exports.writePhysical=(cpu,reg,value)=>{
+ const at=32+16*(reg&7);
+ cpu.fxLegacy.writeBigUInt64LE(value,at);cpu.fxLegacy.writeUInt16LE(0xffff,at+8);
+};
+exports.readForSseConversion=(cpu,reg)=>{
+ exports.checkSseBridge(cpu);
+ const value=exports.peek(cpu,reg);
+ exports.enter(cpu);
  return value;
 };

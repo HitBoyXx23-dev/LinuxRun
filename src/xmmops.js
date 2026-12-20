@@ -15,6 +15,8 @@ const qwordLoad=(ext,rep,override)=>ext===0x7e&&rep===0xf3&&!override;
 const qwordStore=(ext,rep,override)=>ext===0xd6&&!rep&&override;
 const bridge=(ext,rep,override)=>ext===0xd6&&!override&&(rep===0xf2||rep===0xf3);
 const packedIntFromMmx=ext=>ext===0x2a;
+const packedIntToMmx=ext=>toInteger(ext);
+const mmxLanes=(ext,rep,override)=>!rep&&!override&&[0x70,0xc4,0xc5,0xd7].includes(ext);
 const signMask=(ext,rep,override)=>!rep&&(ext===0x50||(ext===0xd7&&override));
 const wordMove=ext=>ext===0xc4||ext===0xc5;
 const nonTemporal=ext=>ext===0x2b||ext===0xe7;
@@ -27,7 +29,7 @@ const laneMove=ext=>ext===0x12||ext===0x13||ext===0x16||ext===0x17;
 const laneStore=ext=>ext===0x13||ext===0x17;
 const floatInterleave=ext=>ext===0x14||ext===0x15;
 function checkLanePrefixes(ext,locked,rep=false,override=false){
- if(packedIntFromMmx(ext)&&!rep&&locked)throw Object.assign(Error('Invalid LOCK prefix for CVTPI2PS/PD'),{guestSimd:6});
+ if(locked&&!rep&&(packedIntFromMmx(ext)||packedIntToMmx(ext)||mmxLanes(ext,rep,override)))throw Object.assign(Error('Invalid LOCK prefix for SIMD/MMX'),{guestSimd:6});
  if(ext===0xd6&&(locked||(!override&&!rep)||(override&&rep)))throw Object.assign(Error('Invalid MMX/SSE bridge prefix'),{guestSimd:6});
  if(estimate.has(ext)&&(locked||override||(rep&&rep!==0xf3)))throw Object.assign(Error('Invalid SSE estimate prefix'),{guestSimd:6});
  if((locked&&(laneMove(ext)||floatInterleave(ext)||nonTemporal(ext)||wordMove(ext)||minmax(ext)))||(rep&&(wordMove(ext)||ext===0xe7)))
@@ -36,6 +38,7 @@ function checkLanePrefixes(ext,locked,rep=false,override=false){
 const isStore=(ext,rep,override)=>[0x11,0x29,0x7f].includes(ext)||
  (ext===0x7e&&gprMove(ext,rep,override))||qwordStore(ext,rep,override)||(!rep&&(laneStore(ext)||nonTemporal(ext)));
 function checkOperand(ext,rep,override,mem){
+ if(mem&&mmxLanes(ext,rep,override)&&(ext===0xc5||ext===0xd7))throw Object.assign(Error('Register-only MMX source'),{guestSimd:6});
  if(bridge(ext,rep,override)&&mem)throw Object.assign(Error('MMX/SSE bridge requires registers'),{guestSimd:6});
  if((nonTemporal(ext)&&!mem)||(ext===0xc5&&override&&mem))throw Object.assign(Error('Invalid SIMD operand form'),{guestSimd:6});
  if(!rep&&!mem&&(laneStore(ext)||(override&&laneMove(ext))))
@@ -107,7 +110,7 @@ function saturatingPack(a,b,width,signed){
 }
 const packedConversion=ext=>ext===0x5b;
 function supported(ext,override,rep){
- if(packedIntFromMmx(ext)&&!rep)return true;
+ if(!rep&&(packedIntFromMmx(ext)||packedIntToMmx(ext)||mmxLanes(ext,rep,override)))return true;
  if(estimate.has(ext))return !override&&(!rep||rep===0xf3);
  if(wordMove(ext)||ext===0xe7)return override&&!rep;
  if(ext===0x2b)return !rep;
@@ -122,6 +125,8 @@ function supported(ext,override,rep){
 }
 function size(ext,rep,override,intBits=32){
  if(packedIntFromMmx(ext)&&!rep)return 8;
+ if(packedIntToMmx(ext)&&!rep)return override?16:8;
+ if(mmxLanes(ext,rep,override))return ext===0xc4?2:8;
  if(ext===0xc4&&override&&!rep)return 2;
  if(!rep&&laneMove(ext))return 8;
  if(gprMove(ext,rep,override))return intBits/8;
@@ -134,7 +139,51 @@ function size(ext,rep,override,intBits=32){
 }
 function run(cpu,{ext,override,rep,reg,rm,mem,linear,location,control=0,intBits=32,readInt=i=>BigInt(cpu.wide[i]),writeInt=(i,v)=>{cpu.wide[i]=Number(v);}}){
  checkOperand(ext,rep,override,mem);
+ const loadBytes=n=>{
+  let value=0n;
+  for(let i=0;i<n;i++)value|=BigInt(cpu.mem[location(i,false)])<<BigInt(i*8);
+  return value;
+ };
+ if(mmxLanes(ext,rep,override)){
+  // The packed MMX integer forms do not depend on CR4.OSFXSR.
+  mmx.checkSseBridge(cpu);
+  const i=Number(control)&3,shift=BigInt(i*16);
+  let out;
+  if(ext===0xc4){
+   const value=mem?loadBytes(2):bits(16,readInt(rm,32));
+   out=(mmx.peek(cpu,reg)&~(0xffffn<<shift))|(value<<shift);
+  }else{
+   const b=mem?loadBytes(8):mmx.peek(cpu,rm);
+   if(ext===0x70){
+    out=0n;
+    for(let j=0;j<4;j++)out|=bits(16,b>>BigInt(16*((Number(control)>>(2*j))&3)))<<BigInt(16*j);
+   }else if(ext===0xc5)out=bits(16,b>>shift);
+   else{
+    out=0n;
+    for(let j=0n;j<8n;j++)out|=((b>>(j*8n+7n))&1n)<<j;
+   }
+  }
+  mmx.enter(cpu);
+  if(ext===0xc5||ext===0xd7)writeInt(reg,out,32);
+  else mmx.writePhysical(cpu,reg,out);
+  return;
+ }
  requireSse(cpu);
+ if(packedIntToMmx(ext)&&!rep){
+  mmx.checkSseBridge(cpu);
+  if(mem&&override&&(BigInt(linear)&15n))throw Object.assign(Error('Unaligned packed double-to-MMX operand'),{guestSimd:13,errorCode:0});
+  const mx=cpu.mxcsr??0x1f80,width=override?64:32;
+  const operand=mem?loadBytes(override?16:8):cpu.xmm?.[rm]??0n;
+  const lo=floatOp.toInteger(bits(width,operand),width,32,ext===0x2c,mx),
+        hi=floatOp.toInteger(bits(width,operand>>BigInt(width)),width,32,ext===0x2c,mx);
+  // Native mixed conversion enters MMX even when #XM suppresses its result.
+  mmx.enter(cpu);
+  let flags=lo.flags|hi.flags;
+  if(flags&1&&!(mx&0x80))flags&=~32;
+  commitExceptions(cpu,mx,flags);
+  mmx.writePhysical(cpu,reg,lo.raw|(hi.raw<<32n));
+  return;
+ }
  if(bridge(ext,rep,override)){mmx.bridge(cpu,rep,reg,rm);return;}
  if(packedIntFromMmx(ext)&&!rep){
   let operand=0n;
