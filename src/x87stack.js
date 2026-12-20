@@ -13,6 +13,8 @@ const constants=[
  [0x3ffe,0xb17217f7d1cf79abn,1,1],      // FLDLN2
  [0,0n,0,0]                             // FLDZ
 ];
+const denormalIEEE=(raw,width)=>(raw&(width===4?0x7f800000n:0x7ff0000000000000n))===0n &&
+ (raw&(width===4?0x7fffffn:0xfffffffffffffn))!==0n;
 const arithmetic=['add','multiply',null,null,'subtract','reverseSubtract','divide','reverseDivide'];
 function memory(op,group){
  const intWidth=op===0xdb?4:op===0xdd?8:op===0xdf?2:0;
@@ -109,9 +111,11 @@ function stack(cpu,op,modrm,mem){
   else b.writeUInt16LE(b.readUInt16LE(2)|0x4500,2);
   if(!pending&&spec.pops)pop(spec.pops);
  };
- const compareWith=(source,spec)=>{
-  const {relation,flags:exceptions}=compare(read(0),source,spec.ordered);
-  if(x87env.record(cpu,exceptions)){
+ const compareWith=(source,spec,denormal=false)=>{
+  const {relation,flags:priority}=compare(read(0),source,spec.ordered);
+  const exceptions=priority||(denormal?2:0),cw=b.readUInt16LE(0);
+  const deferredDenormal=denormal&&exceptions===2&&!(cw&2);
+  if(!deferredDenormal&&x87env.record(cpu,exceptions)){
    if(spec.eflags)cpu.of=cpu.sf=cpu.af=false;
    return;
   }
@@ -120,8 +124,8 @@ function stack(cpu,op,modrm,mem){
   if(spec.eflags){
    cpu.z=z;cpu.pf=unordered;cpu.cf=cf;cpu.of=cpu.sf=cpu.af=false;
   }else sw=(sw&~0x4500)|(z?0x4000:0)|(unordered?0x400:0)|(cf?0x100:0);
-  b.writeUInt16LE(sw,2);
-  if(spec.pops)pop(spec.pops);
+  b.writeUInt16LE(sw|(deferredDenormal?0x8080:0),2);
+  if(spec.pops&&!deferredDenormal)pop(spec.pops);
  };
  if(regCompare){
   if(empty(0)||(!regCompare.zero&&empty(i)))compareUnderflow(regCompare);
@@ -148,8 +152,7 @@ function stack(cpu,op,modrm,mem){
     push(value|QUIET);b.writeUInt16LE(b.readUInt16LE(2)|1,2);
    }else {
     push(value);
-    if(width!==10 && (raw & (width===4?0x7fffffn:0xfffffffffffffn))!==0n &&
-       (raw & (width===4?0x7f800000n:0x7ff0000000000000n))===0n){
+    if(width!==10&&denormalIEEE(raw,width)){
      const cw=b.readUInt16LE(0);
      b.writeUInt16LE(b.readUInt16LE(2)|2|(cw&2?0:0x8080),2);
     }
@@ -164,10 +167,23 @@ function stack(cpu,op,modrm,mem){
     else arithmeticUnderflow(0);
     return true;
    }
-   if(!spec.integer&&raw&((1n<<BigInt(width===4?23:52))-1n)&&
-      !(raw & (width===4?0x7f800000n:0x7ff0000000000000n)))throw Error('Unsupported x87 denormal arithmetic operand');
+   const denormal=!spec.integer&&denormalIEEE(raw,width);
    const source=spec.integer?normalize(BigInt.asIntN(width*8,raw),0):fromIEEE(raw,width);
-   if(kind==='compare')compareWith(source,spec);else operate(0,read(0),source,spec.operation);
+   if(kind==='compare')compareWith(source,spec,denormal);
+   else if(denormal){
+    const lhs=read(0),state=classify(lhs),cw=b.readUInt16LE(0);
+    // NaNs and a denormal divided by signed zero take precedence over DE.
+    if(state==='qnan'||state==='snan'||(state==='zero'&&spec.operation==='reverseDivide'))
+     operate(0,lhs,source,spec.operation);
+    else if(!(cw&2))
+     b.writeUInt16LE((flags&~0x200)|0x8082,2);
+    else {
+     const result=binary(lhs,source,spec.operation,cw);
+     write(0,result.raw);
+     b.writeUInt16LE((flags&~0x200)|2|result.flags|
+      (result.increment?0x200:0)|(result.flags&~cw?0x8080:0),2);
+    }
+   }else operate(0,read(0),source,spec.operation);
    return true;
   }
   const cw=b.readUInt16LE(0);
