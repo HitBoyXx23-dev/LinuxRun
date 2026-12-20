@@ -1,5 +1,5 @@
 // Restricted x87 stack and scalar arithmetic; unsupported encodings are explicit.
-const {INT,SIGN,MASK,normalize,classify,QUIET,binary,fromIEEE,toIEEE,toInteger,compare,unary}=require('./x87format');
+const {INT,SIGN,MASK,normalize,classify,QUIET,binary,fromIEEE,toIEEE,toInteger,compare,unary,remainder}=require('./x87format');
 const x87env=require('./x87env');
 const INDEFINITE=(0xffffn<<64n)|INT|QUIET;
 // Positive ext80 constants. RC down and toward-zero select the lower
@@ -57,7 +57,7 @@ function stack(cpu,op,modrm,mem){
  const regCompare=compareRegister(op,modrm);
  const conditionalMove=(op===0xda||op===0xdb)&&modrm>=0xc0&&modrm<=0xdf;
  const examine=op===0xd9&&modrm===0xe5;
- if(!spec&&!regCompare&&!registerArithmetic&&!conditionalMove&&!examine&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||(modrm>=0xe8&&modrm<=0xee)||[0xd0,0xe0,0xe1,0xf6,0xf7,0xfa,0xfc].includes(modrm)))||
+ if(!spec&&!regCompare&&!registerArithmetic&&!conditionalMove&&!examine&&!((op===0xd9&&((modrm>=0xc0&&modrm<=0xcf)||(modrm>=0xe8&&modrm<=0xee)||[0xd0,0xe0,0xe1,0xf5,0xf6,0xf7,0xf8,0xfa,0xfc].includes(modrm)))||
       (op===0xdd&&((modrm>=0xc0&&modrm<=0xc7)||(modrm>=0xd0&&modrm<=0xdf)))))return false;
  // FNOP is a waiting opcode: the decoder already handled #NM/#MF.
  if(op===0xd9&&modrm===0xd0)return true;
@@ -217,6 +217,15 @@ function stack(cpu,op,modrm,mem){
  if(op===0xd9){
   if(modrm===0xf6||modrm===0xf7){
    clearC1();x87env.setTop(b,(top+(modrm===0xf7?1:7))&7);
+  }else if(modrm===0xf5||modrm===0xf8){
+   if(empty(0)||empty(1)){arithmeticUnderflow(0);return true;}
+   const r=remainder(read(0),read(1),modrm===0xf5);
+   if(x87env.record(cpu,r.flags))return true;
+   write(0,r.raw);
+   let status=flags|r.flags;
+   if(r.partial)status|=0x400;
+   else if(r.quotient!==undefined)status=(status&~0x4700)|((r.quotient&4)?0x100:0)|((r.quotient&2)?0x4000:0)|((r.quotient&1)?0x200:0);
+   b.writeUInt16LE(status,2);
   }else if(modrm===0xfa||modrm===0xfc){
    if(empty(0)){arithmeticUnderflow(0);return true;}
    const result=unary(read(0),modrm===0xfa?'sqrt':'round',b.readUInt16LE(0));

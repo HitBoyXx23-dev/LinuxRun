@@ -179,3 +179,20 @@ function unary(raw,op,cw){
  return result((BigInt(top+16383)<<64n)|(root<<BigInt(64-precision)),inexact?0x20:0,increment);
 }
 module.exports={unary,compare,toInteger,INT,SIGN,MASK,normalize,decode,classify,QUIET,binary,fromIEEE,toIEEE};
+
+// Exact dyadic partial remainder. Large exponent gaps use the SDM's
+// permitted N=63 reduction; native hosts may choose another chunk size.
+module.exports.remainder=(lhs,rhs,nearest)=>{
+ const l=classify(lhs),r=classify(rhs);
+ if(l.endsWith('nan')||r.endsWith('nan'))return binary(lhs,rhs,'add',0x37f);
+ if(l==='infinity'||r==='zero')return {raw:INDEFINITE,flags:1};
+ if(l==='zero'||r==='infinity')return {raw:lhs,flags:0,quotient:0};
+ const [a,e]=decode(lhs),[b,f]=decode(rhs),gap=e-f;
+ if(gap < -1)return {raw:lhs,flags:0,quotient:0};
+ const partial=gap>=64,shift=partial?gap-63:0,common=Math.min(e,f+shift);
+ const av=(a<0n?-a:a)<<BigInt(e-common),bv=(b<0n?-b:b)<<BigInt(f+shift-common);
+ let q=av/bv;const rem=av%bv;
+ if(!partial&&nearest&&(rem*2n>bv||(rem*2n===bv&&(q&1n))))q++;
+ const n=av-q*bv,raw=n===0n?lhs&SIGN:normalize(a<0n?-n:n,common);
+ return {raw,flags:0,partial,quotient:Number(q&7n)};
+};
