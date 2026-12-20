@@ -1,7 +1,7 @@
 const condition=require('./condition');
 const {decode32,check32}=require('./realaddr');
 // Real-mode operand-size override subset; not protected mode.
-module.exports=CPU=>{const old=CPU.prototype.step;CPU.prototype.step=function(){const start=this.ip;let op=this.byte(),segOverride=null,wide=false,addressWide=false,n=0;const prefixes={38:'es',46:'cs',54:'ss',62:'ds',100:'fs',101:'gs'};while(op===0x66||op===0x67||prefixes[op]){if(++n>=15)throw Error('Too many prefixes');if(op===0x66)wide=true;else if(op===0x67)addressWide=true;else segOverride=prefixes[op];op=this.byte();}if(!wide){this.ip=start;return old.call(this)}const code=op;const get=i=>this.wide[i]>>>0;const set=(i,v)=>this.wide[i]=v>>>0;const dword=()=> (this.word()|this.word()<<16)>>>0;
+module.exports=CPU=>{const old=CPU.prototype.step;CPU.prototype.step=function(){const start=this.ip;let op=this.byte(),segOverride=null,wide=false,addressWide=false,n=0;const prefixes={38:'es',46:'cs',54:'ss',62:'ds',100:'fs',101:'gs'};while(op===0x66||op===0x67||prefixes[op]){if(++n>=15)throw Error('Too many prefixes');if(op===0x66)wide=true;else if(op===0x67)addressWide=true;else segOverride=prefixes[op];op=this.byte();}if(!wide||(op===0xd9&&require("./x87legacy").kind(op,this.mem[this.addr(this.cs,this.ip)]))){this.ip=start;return old.call(this)}const code=op;const get=i=>this.wide[i]>>>0;const set=(i,v)=>this.wide[i]=v>>>0;const dword=()=> (this.word()|this.word()<<16)>>>0;
 const addressOperand=m=>{
  if(addressWide)return decode32(this,m,segOverride);
  const mode=m>>6,i=m&7,b=this.r[3],p=this.r[5],s=this.r[6],d=this.r[7];

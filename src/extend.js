@@ -1,3 +1,4 @@
+const legacyEnv=require('./x87legacy');
 const x87Bus=require('./x87bus');
 const x87Stack=require('./x87stack');
 const condition=require('./condition');
@@ -7,8 +8,8 @@ const {decode32,check32}=require('./realaddr');
 module.exports=function(CPU){
 const old=CPU.prototype.step;
 CPU.prototype.step=function(){
- const start=this.ip; let op=this.byte(),seg=null,addressWide=false; const prefixes={38:'es',46:'cs',54:'ss',62:'ds',100:'fs',101:'gs'};
- let prefixCount=0; while(prefixes[op]||op===0x67){if(++prefixCount>=15)throw Error("Too many segment prefixes");if(op===0x67)addressWide=true;else seg=prefixes[op];op=this.byte();}
+ const start=this.ip; let op=this.byte(),seg=null,addressWide=false,envWide=false; const prefixes={38:'es',46:'cs',54:'ss',62:'ds',100:'fs',101:'gs'};
+ let prefixCount=0; while(prefixes[op]||op===0x67||(op===0x66&&this.mem[this.addr(this.cs,this.ip)]===0xd9)){if(++prefixCount>=15)throw Error("Too many segment prefixes");if(op===0x67)addressWide=true;else if(op===0x66)envWide=true;else seg=prefixes[op];op=this.byte();}
  const mask=w=>w===8?255:65535;
  const reg=(i,w)=>w===8?this.get8(i):this.r[i];
  const put=(i,w,v)=>w===8?this.set8(i,v):this.r[i]=v;
@@ -73,7 +74,14 @@ CPU.prototype.step=function(){
  if(op===0x9b){const vector=x87env.waitVector(this);if(vector){this.ip=start;this.realInterrupt(vector);}return;}
  if([0xd8,0xd9,0xda,0xdb,0xdc,0xdd,0xde,0xdf].includes(op)){
   if(this.cr?.[0]&12){this.ip=start;this.realInterrupt(7);return;}
-  const rewind=this.ip,modrm=this.byte();
+  const rewind=this.ip,modrm=this.byte(),envKind=op===0xd9?legacyEnv.kind(op,modrm):0;
+  if(envWide&&!envKind){this.ip=start;return old.call(this);}
+  if(envKind===22||envKind===20&&!x87env.pending(this)){
+   this.ip=rewind;const x=decode(16);
+   check32(x.off,legacyEnv.size(envWide,envKind));
+   legacyEnv.run(this,envKind,envWide,x87Bus(this,i=>this.addr(x.segment,x.off+i)),true);
+   return;
+  }
   if(!x87env.noWait(op,modrm)&&x87env.pending(this)){const vector=x87env.defer(this);this.ip=start;this.realInterrupt(vector);return;}
  if(op===0xdb&&modrm===0xe2){x87env.clear(this);return;}
  if(op===0xdb&&modrm===0xe3){x87env.reset(this);return;}
