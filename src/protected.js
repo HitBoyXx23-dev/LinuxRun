@@ -68,6 +68,11 @@ const signedMultiply=(destination,left,right,rightBits=n*8)=>{
 if(op===0x0f){const ext=fetch();
  if(!rep&&!locked&&[0xa0,0xa1,0xa8,0xa9].includes(ext)){segmentStack((ext&8)?'gs':'fs',!!(ext&1));return;}
 
+if(ext===0x18){
+ const oldIp=this.ip,m=fetch();this.ip=oldIp;decode(1);
+ if(locked||rep||override||m>=192||((m>>>3)&7)>3)throw Object.assign(Error('Invalid canonical PREFETCH encoding'),{guestSimd:6});
+ return;
+}
 if(ext===0xf7){
  const m=fetch();stream.maskForm(override,rep,locked,m);
  const seg=segOverride||'ds',off=addrWide?this.wide[7]:this.r[7];
