@@ -59,6 +59,31 @@ test('READ(10) streams a multi-sector image through bounded PIO phases',()=>{
  }
 });
 
+test('INQUIRY and READ CAPACITY return consistent CD-ROM identity and geometry',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'linuxrun-atapi-'));
+ const image=path.join(dir,'disc.iso');
+ fs.writeFileSync(image,Buffer.alloc(4096));
+ const fd=fs.openSync(image,'r');
+ try{
+  const cpu=new FakeCPU(fd);
+  cpu.portWrite(0x1f7,0xa0);
+  sendPacket(cpu,Buffer.from([0x12,0,0,0,36,0,0,0,0,0,0,0]));
+  const inquiry=readPhase(cpu);
+  assert.equal(inquiry.length,36);
+  assert.equal(inquiry[0],5);
+  assert.equal(inquiry.subarray(8,16).toString(),'LINUXRUN');
+
+  cpu.portWrite(0x1f7,0xa0);
+  sendPacket(cpu,Buffer.from([0x25,0,0,0,0,0,0,0,0,0,0,0]));
+  const capacity=readPhase(cpu);
+  assert.equal(capacity.readUInt32BE(0),1);
+  assert.equal(capacity.readUInt32BE(4),2048);
+ }finally{
+  fs.closeSync(fd);
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
 test('READ(10) reports an out-of-range LBA as a check condition',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'linuxrun-atapi-'));
  const image=path.join(dir,'disc.iso');
@@ -69,8 +94,12 @@ test('READ(10) reports an out-of-range LBA as a check condition',()=>{
   cpu.portWrite(0x1f7,0xa0);
   sendPacket(cpu,Buffer.from([0x28,0,0,0,0,1,0,0,1,0,0,0]));
   assert.equal(cpu.portRead(0x1f7)&1,1);
-  assert.equal(cpu.atapi.sense,5);
-  assert.equal(cpu.atapi.asc,0x21);
+  cpu.portWrite(0x1f7,0xa0);
+  sendPacket(cpu,Buffer.from([0x03,0,0,0,18,0,0,0,0,0,0,0]));
+  const sense=readPhase(cpu);
+  assert.equal(sense.length,18);
+  assert.equal(sense[2],5);
+  assert.equal(sense[12],0x21);
  }finally{
   fs.closeSync(fd);
   fs.rmSync(dir,{recursive:true,force:true});
