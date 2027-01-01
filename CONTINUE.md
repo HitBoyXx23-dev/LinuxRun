@@ -5,7 +5,7 @@ Boot the unchanged, official Arch Linux ISO to a usable live shell inside LinuxR
 
 ## Repository state
 - Default branch: `main`
-- Last known preview before this handoff: `v0.35.104`
+- Current preview: `v0.35.105`
 - Runtime: Node.js 22+
 - Emulator: custom JavaScript x86 implementation
 - No ISO is bundled.
@@ -18,13 +18,15 @@ Boot the unchanged, official Arch Linux ISO to a usable live shell inside LinuxR
 ## Current change
 - Adds a built-in Node.js test runner using `node --test`.
 - Adds regression coverage for ATAPI READ(10) multi-phase PIO reads, INQUIRY identity, READ CAPACITY geometry, and REQUEST SENSE reporting.
+- Corrects long-mode noncanonical virtual-address handling: it now raises a guest #GP(0) instead of leaking a host exception.
+- Adds four-level paging regression tests for translation, accessed/dirty bits, NX instruction-fetch faults, and noncanonical-address exceptions.
 - Fixes the startup banner so it reports v0.35.105 consistently with package.json and README.md.
 - GitHub Actions verified the expanded ATAPI regression suite: 3 tests passed, 0 failed.
 - CI now runs JavaScript syntax checks across `src/` and `test/` before running the regression suite.
 - These tests are regression coverage only; they do not prove the Arch ISO boots.
 
 ## Next engineering priorities
-1. Run `npm test` on Node.js 22+ and fix any regression failures.
+1. Run `npm run check` and `npm test` on Node.js 22+ and fix any regression failures.
 2. Reproduce the exact stock Arch boot stop with the original ISO and preserve the complete trace/log.
 3. Map the kernel's reported CPU requirements to implemented CPUID bits and instruction support. Never claim SSE/SSE2 or other features that are not fully implemented.
 4. Continue kernel boot-path work from the first reproducible fault, with focused tests for every new instruction/device behavior.
