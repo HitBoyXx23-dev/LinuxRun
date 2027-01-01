@@ -22,6 +22,9 @@ Boot the unchanged, official Arch Linux ISO to a usable live shell inside LinuxR
 - Adds four-level paging regression tests for translation, accessed/dirty bits, NX instruction-fetch faults, and noncanonical-address exceptions.
 - Corrects CPUID leaf 1 to expose the implemented x87 FPU, TSC and MMX bits while continuing to withhold APIC, SSE and SSE2 bits that are not complete.
 - Adds CPUID feature-contract and RDTSC regression tests.
+- Fixes legacy slave-PIC cascade tracking so IRQ2 is reasserted when an unmasked slave request remains pending after master EOI.
+- Adds regression tests for slave PIC delivery, slave and master masking, EOI handling, and PIT channel-zero IRQ generation.
+- GitHub Actions run #40 passed syntax validation and all 13 regression tests.
 - Fixes the startup banner so it reports v0.35.105 consistently with package.json and README.md.
 - GitHub Actions verified the combined ATAPI and x86-64 paging regression suite: 6 tests passed, 0 failed.
 - CI run #30 passed both JavaScript syntax validation and all six regression tests.
