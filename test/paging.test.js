@@ -12,7 +12,7 @@ function makeCPU(){
  cpu.mem.writeBigUInt64LE(0x2007n,0x1000);
  cpu.mem.writeBigUInt64LE(0x3007n,0x2000);
  cpu.mem.writeBigUInt64LE(0x4007n,0x3000);
- cpu.mem.writeBigUInt64LE(0x5007n,0x4000);
+ cpu.mem.writeBigUInt64LE(0x5007n,0x4008);
  return cpu;
 }
 
@@ -22,14 +22,14 @@ test('long-mode page walk translates addresses and records accessed/dirty bits',
  assert.equal(cpu.mem.readBigUInt64LE(0x1000)&32n,32n);
  assert.equal(cpu.mem.readBigUInt64LE(0x2000)&32n,32n);
  assert.equal(cpu.mem.readBigUInt64LE(0x3000)&32n,32n);
- assert.equal(cpu.mem.readBigUInt64LE(0x4000)&32n,32n);
+ assert.equal(cpu.mem.readBigUInt64LE(0x4008)&32n,32n);
  assert.equal(cpu.translate64(0x1234,true),0x5234);
- assert.equal(cpu.mem.readBigUInt64LE(0x4000)&64n,64n);
+ assert.equal(cpu.mem.readBigUInt64LE(0x4008)&64n,64n);
 });
 
 test('NX mappings reject instruction fetches with a present page fault',()=>{
  const cpu=makeCPU();
- cpu.mem.writeBigUInt64LE(0x8000000000005007n,0x4000);
+ cpu.mem.writeBigUInt64LE(0x8000000000005007n,0x4008);
  assert.throws(()=>cpu.translate64(0x1000,false,true),error=>{
   assert.equal(error.guestPageFault,true);
   assert.equal(error.errorCode,0x11); // present + instruction fetch
