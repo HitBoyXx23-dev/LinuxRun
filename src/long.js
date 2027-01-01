@@ -9,7 +9,8 @@ CPU.prototype.writeMSR=function(index,value){if(stored.has(index)){value=BigInt.
 CPU.prototype.translate64=function(address,write=false,execute=false,user=(this.cs&3)===3){
  const nxe=!!((this.efer??0n)&0x800n),nx=1n<<63n;
  const a=BigInt.asUintN(64,BigInt(address));
- if(BigInt.asUintN(64,BigInt.asIntN(48,a))!==a)throw Error('Noncanonical address');
+ if(BigInt.asUintN(64,BigInt.asIntN(48,a))!==a)
+  throw Object.assign(Error('General protection fault: noncanonical address'),{guestSimd:13,errorCode:0});
  const access=(write?2:0)|(user?4:0)|(execute&&nxe?16:0);
  const fault=(reason,status=0)=>{
   this.cr[2]=Number(a&0xffffffffn);this.cr2Full=a;
