@@ -1,0 +1,13 @@
+{
+  "name": "linuxrun",
+  "version": "0.35.105",
+  "private": true,
+  "description": "Experimental JavaScript x86 emulator",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
