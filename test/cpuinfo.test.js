@@ -14,7 +14,7 @@ test('CPUID advertises implemented x87, TSC, MMX and baseline control features o
 
 test('CPUID extended leaves expose long mode without inventing extra extensions',()=>{
  assert.equal(cpuid(0x80000000)[0],0x80000001);
- assert.equal(cpuid(0x80000001)[3],0x20000000);
+ assert.equal(cpuid(0x80000001)[2],0x20000000);
  assert.deepEqual(cpuid(0x80000002),[0,0,0,0]);
 });
 
