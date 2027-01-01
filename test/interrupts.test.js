@@ -6,6 +6,7 @@ function machine(){return new CPU(null,2);}
 
 test('slave PIC IRQs are delivered through the master IRQ2 cascade',()=>{
  const cpu=machine();
+ cpu.portWrite(0x21,0xfb); // unmask master cascade IRQ2
  cpu.raiseIRQ(8);
  assert.equal(cpu.pic.pending(),1<<2);
  assert.equal(cpu.pic.acknowledge(),0x70);
@@ -18,6 +19,7 @@ test('slave PIC IRQs are delivered through the master IRQ2 cascade',()=>{
 
 test('slave PIC masks suppress delivery until unmasked',()=>{
  const cpu=machine();
+ cpu.portWrite(0x21,0xfb); // unmask master cascade IRQ2
  cpu.portWrite(0xa1,0xff);
  cpu.raiseIRQ(12);
  assert.equal(cpu.pic.pending(),0);
@@ -38,6 +40,7 @@ test('master IRQ2 masking blocks slave delivery without losing the request',()=>
 
 test('PIT channel zero raises IRQ0 after the programmed interval',()=>{
  const cpu=machine();
+ cpu.portWrite(0x21,0xfe); // unmask PIT IRQ0
  cpu.portWrite(0x43,0x34); // channel 0, low/high, rate generator
  cpu.portWrite(0x40,4);
  cpu.portWrite(0x40,0);
