@@ -1,0 +1,76 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+
+class FakeCPU {
+ constructor(fd){this.fd=fd;this.irqCount=0;}
+ portRead(){return 0;}
+ portWrite(){}
+ portReadWide(){return 0;}
+ portWriteWide(){}
+ raiseIRQ(vector){this.irqCount++;this.lastIRQ=vector;}
+}
+
+require('../src/atapi')(FakeCPU);
+
+function sendPacket(cpu,bytes){
+ for(let i=0;i<bytes.length;i+=2)
+  cpu.portWriteWide(0x1f0,2,bytes[i]|((bytes[i+1]??0)<<8));
+}
+function readPhase(cpu){
+ const bytes=[];
+ while(cpu.portRead(0x1f7)&8){
+  const value=cpu.portReadWide(0x1f0,2);
+  bytes.push(value&255,(value>>>8)&255);
+ }
+ return Buffer.from(bytes);
+}
+
+test('READ(10) streams a multi-sector image through bounded PIO phases',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'linuxrun-atapi-'));
+ const image=path.join(dir,'disc.iso');
+ const expected=Buffer.concat([Buffer.alloc(2048,0x11),Buffer.alloc(2048,0x22)]);
+ fs.writeFileSync(image,expected);
+ const fd=fs.openSync(image,'r');
+ try{
+  const cpu=new FakeCPU(fd);
+  cpu.portWrite(0x1f4,0x00);
+  cpu.portWrite(0x1f5,0x04); // 1024-byte maximum per PIO phase.
+  cpu.portWrite(0x1f7,0xa0); // PACKET.
+  sendPacket(cpu,Buffer.from([0x28,0,0,0,0,0,0,0,2,0,0,0]));
+
+  const actual=[];
+  const phaseSizes=[];
+  while(cpu.portRead(0x1f7)&8){
+   phaseSizes.push(cpu.atapi.regs[4]|(cpu.atapi.regs[5]<<8));
+   actual.push(readPhase(cpu));
+  }
+  assert.deepEqual(phaseSizes,[1024,1024,1024,1024]);
+  assert.deepEqual(Buffer.concat(actual),expected);
+  assert.equal(cpu.portRead(0x1f7)&8,0);
+  assert.equal(cpu.lastIRQ,14);
+ }finally{
+  fs.closeSync(fd);
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
+test('READ(10) reports an out-of-range LBA as a check condition',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'linuxrun-atapi-'));
+ const image=path.join(dir,'disc.iso');
+ fs.writeFileSync(image,Buffer.alloc(2048));
+ const fd=fs.openSync(image,'r');
+ try{
+  const cpu=new FakeCPU(fd);
+  cpu.portWrite(0x1f7,0xa0);
+  sendPacket(cpu,Buffer.from([0x28,0,0,0,0,1,0,0,1,0,0,0]));
+  assert.equal(cpu.portRead(0x1f7)&1,1);
+  assert.equal(cpu.atapi.sense,5);
+  assert.equal(cpu.atapi.asc,0x21);
+ }finally{
+  fs.closeSync(fd);
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
