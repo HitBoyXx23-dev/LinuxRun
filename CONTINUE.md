@@ -21,7 +21,8 @@ Boot the unchanged, official Arch Linux ISO to a usable live shell inside LinuxR
 - Corrects long-mode noncanonical virtual-address handling: it now raises a guest #GP(0) instead of leaking a host exception.
 - Adds four-level paging regression tests for translation, accessed/dirty bits, NX instruction-fetch faults, and noncanonical-address exceptions.
 - Fixes the startup banner so it reports v0.35.105 consistently with package.json and README.md.
-- GitHub Actions verified the expanded ATAPI regression suite: 3 tests passed, 0 failed.
+- GitHub Actions verified the combined ATAPI and x86-64 paging regression suite: 6 tests passed, 0 failed.
+- CI run #30 passed both JavaScript syntax validation and all six regression tests.
 - CI now runs JavaScript syntax checks across `src/` and `test/` before running the regression suite.
 - These tests are regression coverage only; they do not prove the Arch ISO boots.
 
