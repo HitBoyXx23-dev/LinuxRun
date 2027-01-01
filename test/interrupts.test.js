@@ -54,3 +54,24 @@ test('PIT channel zero raises IRQ0 after the programmed interval',()=>{
  assert.equal(cpu.pic.pending(),1);
  assert.equal(cpu.pic.acknowledge(),8);
 });
+
+test('PIC mask register is writable and readable through port I/O',()=>{
+ const cpu=machine();
+ assert.equal(cpu.portRead(0x21),0xff);
+ cpu.portWrite(0x21,0xfb);
+ assert.equal(cpu.portRead(0x21),0xfb);
+ cpu.portWrite(0xa1,0xfe);
+ assert.equal(cpu.portRead(0xa1),0xfe);
+});
+
+test('PIT channel zero can be programmed through port I/O',()=>{
+ const cpu=machine();
+ cpu.portRead(0x40); // initialize timer and PIC devices
+ cpu.portWrite(0x21,0xfe); // unmask IRQ0
+ cpu.portWrite(0x43,0x34);
+ cpu.portWrite(0x40,4);
+ cpu.portWrite(0x40,0);
+ assert.equal(cpu.pit.reload,4);
+ cpu.pit.tick(4);
+ assert.equal(cpu.pic.pending(),1);
+});
