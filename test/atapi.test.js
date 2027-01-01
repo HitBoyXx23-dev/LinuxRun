@@ -20,8 +20,10 @@ function sendPacket(cpu,bytes){
   cpu.portWriteWide(0x1f0,2,bytes[i]|((bytes[i+1]??0)<<8));
 }
 function readPhase(cpu){
+ const count=cpu.atapi.regs[4]|(cpu.atapi.regs[5]<<8);
+ assert.ok(count>0,'PIO data phase must make progress');
  const bytes=[];
- while(cpu.portRead(0x1f7)&8){
+ for(let i=0;i<count;i+=2){
   const value=cpu.portReadWide(0x1f0,2);
   bytes.push(value&255,(value>>>8)&255);
  }
