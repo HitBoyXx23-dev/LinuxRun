@@ -1,0 +1,33 @@
+# LinuxRun development handoff
+
+## Current objective
+Boot the unchanged, official Arch Linux ISO to a usable live shell inside LinuxRun itself. Do not substitute a VM or another emulator.
+
+## Repository state
+- Default branch: `main`
+- Last known preview before this handoff: `v0.35.104`
+- Runtime: Node.js 22+
+- Emulator: custom JavaScript x86 implementation
+- No ISO is bundled.
+
+## Known boot status
+- Linux kernel 6.12.123 previously reached boot logging, memory setup, and self-tests, but stopped before userspace.
+- The unchanged stock Arch ISO previously stopped during CPU feature checks.
+- Current CPUID implementation is intentionally conservative. Do not advertise CPU features until their instruction/state support is implemented and tested.
+
+## Current change
+- Adds a built-in Node.js test runner using `node --test`.
+- Adds regression coverage for ATAPI READ(10) multi-phase PIO reads and out-of-range LBA sense reporting.
+- These tests are regression coverage only; they do not prove the Arch ISO boots.
+
+## Next engineering priorities
+1. Run `npm test` on Node.js 22+ and fix any regression failures.
+2. Reproduce the exact stock Arch boot stop with the original ISO and preserve the complete trace/log.
+3. Map the kernel's reported CPU requirements to implemented CPUID bits and instruction support. Never claim SSE/SSE2 or other features that are not fully implemented.
+4. Continue kernel boot-path work from the first reproducible fault, with focused tests for every new instruction/device behavior.
+5. Verify the unchanged Arch ISO reaches a live shell before describing LinuxRun as boot-capable.
+
+## Important constraints
+- Keep work on `main`.
+- Do not include or redistribute an Arch ISO.
+- Do not claim successful boot without an actual end-to-end test using the original ISO.
