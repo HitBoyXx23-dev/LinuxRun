@@ -19,7 +19,8 @@ Boot the unchanged, official Arch Linux ISO to a usable live shell inside LinuxR
 - Adds a built-in Node.js test runner using `node --test`.
 - Adds regression coverage for ATAPI READ(10) multi-phase PIO reads, INQUIRY identity, READ CAPACITY geometry, and REQUEST SENSE reporting.
 - Fixes the startup banner so it reports v0.35.105 consistently with package.json and README.md.
-- GitHub Actions completed one earlier regression-test run successfully. The expanded test commit is awaiting its own run.
+- GitHub Actions verified the expanded ATAPI regression suite: 3 tests passed, 0 failed.
+- CI now runs JavaScript syntax checks across `src/` and `test/` before running the regression suite.
 - These tests are regression coverage only; they do not prove the Arch ISO boots.
 
 ## Next engineering priorities
