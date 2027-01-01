@@ -13,13 +13,15 @@ Boot the unchanged, official Arch Linux ISO to a usable live shell inside LinuxR
 ## Known boot status
 - Linux kernel 6.12.123 previously reached boot logging, memory setup, and self-tests, but stopped before userspace.
 - The unchanged stock Arch ISO previously stopped during CPU feature checks.
-- Current CPUID implementation is intentionally conservative. Do not advertise CPU features until their instruction/state support is implemented and tested.
+- CPUID now advertises the implemented x87 FPU, TSC, MMX, FXSR, PAE, MSR, PSE, CX8 and CMOV features, with regression tests. Local APIC and SSE/SSE2 remain deliberately unadvertised until their implementations are complete.
 
 ## Current change
 - Adds a built-in Node.js test runner using `node --test`.
 - Adds regression coverage for ATAPI READ(10) multi-phase PIO reads, INQUIRY identity, READ CAPACITY geometry, and REQUEST SENSE reporting.
 - Corrects long-mode noncanonical virtual-address handling: it now raises a guest #GP(0) instead of leaking a host exception.
 - Adds four-level paging regression tests for translation, accessed/dirty bits, NX instruction-fetch faults, and noncanonical-address exceptions.
+- Corrects CPUID leaf 1 to expose the implemented x87 FPU, TSC and MMX bits while continuing to withhold APIC, SSE and SSE2 bits that are not complete.
+- Adds CPUID feature-contract and RDTSC regression tests.
 - Fixes the startup banner so it reports v0.35.105 consistently with package.json and README.md.
 - GitHub Actions verified the combined ATAPI and x86-64 paging regression suite: 6 tests passed, 0 failed.
 - CI run #30 passed both JavaScript syntax validation and all six regression tests.
